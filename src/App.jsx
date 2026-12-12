@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot,
-  query, serverTimestamp, updateDoc, where, writeBatch,
+  query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { auth, db, provider } from './firebase';
 
@@ -21,6 +21,7 @@ export default function App() {
   const [listId, setListId] = useState(null);
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
+  const [freshId, setFreshId] = useState(null);
 
   useEffect(() => onAuthStateChanged(auth, setUser), []);
 
@@ -54,7 +55,7 @@ export default function App() {
     const ref = await addDoc(collection(db, 'lists'), {
       name: name.trim(), members: [user.uid], names: { [user.uid]: firstName(user.displayName) }, created: serverTimestamp(),
     });
-    setName(''); setListId(ref.id);
+    setName(''); setFreshId(ref.id); setListId(ref.id);
   };
 
   if (user === undefined) return <p className="center">Loading…</p>;
@@ -86,22 +87,24 @@ export default function App() {
       <main>
         {notice && <p className="err" role="alert">{notice} <button className="quiet" onClick={() => setNotice('')}>Dismiss</button></p>}
         {current
-          ? <List key={current.id} list={current} user={user} onNotice={setNotice} onDeleted={() => setListId(null)} />
+          ? <List key={current.id} list={current} user={user} onNotice={setNotice} onDeleted={() => setListId(null)} startEditing={freshId === current.id} />
           : <p className="empty">{lists.length ? 'Pick a list on the left.' : 'Create your first list on the left, then send the invite link to your partner.'}</p>}
       </main>
     </div>
   );
 }
 
-function List({ list, user, onNotice, onDeleted }) {
+function List({ list, user, onNotice, onDeleted, startEditing }) {
   const [items, setItems] = useState([]);
   const [text, setText] = useState('');
   const [zone, setZone] = useState('');
   const [mine, setMine] = useState(false);
   const [focus, setFocus] = useState(false);
+  const [editing, setEditing] = useState(!!startEditing);
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [undo, setUndo] = useState(null);
   const ref = (id) => doc(db, 'lists', list.id, 'items', id);
 
   useEffect(() => onSnapshot(
@@ -114,6 +117,12 @@ function List({ list, user, onNotice, onDeleted }) {
     }
   ), [list.id]);
 
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 6000);
+    return () => clearTimeout(t);
+  }, [undo]);
+
   const add = (e) => {
     e.preventDefault();
     if (!text.trim()) return;
@@ -123,6 +132,11 @@ function List({ list, user, onNotice, onDeleted }) {
     setText('');
   };
   const patch = (id, data) => updateDoc(ref(id), data).catch((e) => onNotice(plain(e)));
+  const removeItem = async (i) => {
+    try { await deleteDoc(ref(i.id)); const { id, ...data } = i; setUndo({ id, data }); }
+    catch (e) { onNotice(plain(e)); }
+  };
+  const restore = () => { setDoc(ref(undo.id), undo.data).catch((e) => onNotice(plain(e))); setUndo(null); };
   // Batches are capped at 10 because each item write costs one rules lookup and Firestore allows 20 per batch.
   const inBatches = async (refs, apply) => {
     for (let k = 0; k < refs.length; k += 10) {
@@ -147,9 +161,10 @@ function List({ list, user, onNotice, onDeleted }) {
     await navigator.clipboard.writeText(`${location.origin}${location.pathname}#join=${list.id}`);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   };
+  const stopEditing = () => { setEditing(false); setConfirming(false); };
 
   const mem = list.members;
-  const visible = items.filter((i) => !mine || i.assignee === 'either' || i.assignee === user.uid);
+  const visible = items.filter((i) => editing || !mine || i.assignee === 'either' || i.assignee === user.uid);
   const done = visible.filter((i) => i.done).length;
   const zones = [...new Set(visible.filter((i) => !i.pin).map((i) => i.zone || 'Anywhere'))];
   const zoneNames = [...new Set(items.map((i) => i.zone).filter(Boolean))];
@@ -157,9 +172,20 @@ function List({ list, user, onNotice, onDeleted }) {
 
   if (focus) return <Focus todo={todo} mem={mem} names={list.names} onDone={(i) => patch(i.id, { done: true })} exit={() => setFocus(false)} />;
 
-  const row = (i) => (
+  const packRow = (i) => {
+    const k = mem.indexOf(i.assignee);
+    return (
+      <li key={i.id} className={i.done ? 'done' : ''}>
+        <label className="row">
+          <input type="checkbox" checked={i.done} onChange={() => patch(i.id, { done: !i.done })} aria-label={`Packed: ${i.text}`} />
+          <span className="txt">{i.text}</span>
+          {k >= 0 && <span className={`chip p${k}`}>{list.names?.[i.assignee] || 'Member'}</span>}
+        </label>
+      </li>
+    );
+  };
+  const editRow = (i) => (
     <li key={i.id} className={i.done ? 'done' : ''}>
-      <input type="checkbox" checked={i.done} onChange={() => patch(i.id, { done: !i.done })} aria-label={`Packed: ${i.text}`} />
       <span className="txt">{i.text}</span>
       <select value={i.assignee} onChange={(e) => patch(i.id, { assignee: e.target.value })} aria-label={`Who packs ${i.text}`}
         className={i.assignee === 'either' ? '' : `p${mem.indexOf(i.assignee)}`}>
@@ -167,9 +193,10 @@ function List({ list, user, onNotice, onDeleted }) {
         {mem.map((u) => <option key={u} value={u}>{list.names?.[u] || 'Member'}</option>)}
       </select>
       <button className={`icon ${i.pin ? 'pinned' : ''}`} onClick={() => patch(i.id, { pin: !i.pin })} aria-pressed={i.pin} aria-label={`Last out the door: ${i.text}`} title="Last out the door">★</button>
-      <button className="icon" onClick={() => deleteDoc(ref(i.id))} title="Delete item" aria-label={`Delete ${i.text}`}>✕</button>
+      <button className="icon" onClick={() => removeItem(i)} title="Delete item" aria-label={`Delete ${i.text}`}>✕</button>
     </li>
   );
+  const row = editing ? editRow : packRow;
 
   return (
     <>
@@ -179,15 +206,24 @@ function List({ list, user, onNotice, onDeleted }) {
         <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemax={visible.length}><i style={{ width: visible.length ? `${(done / visible.length) * 100}%` : 0 }} /></div>
         <p className="count">{done} of {visible.length} packed</p>
         <div className="actions">
-          <button className="big" onClick={() => setFocus(true)} disabled={!todo.length}>Start focus mode</button>
-          <button className={mine ? 'on' : ''} onClick={() => setMine(!mine)} aria-pressed={mine}>Just my items</button>
-          <button onClick={resetRun}>Uncheck everything</button>
-          <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
-          <button className="quiet warn" onClick={() => setConfirming(true)}>Delete list</button>
+          {editing ? (
+            <>
+              <button className="big" onClick={stopEditing}>Done editing</button>
+              <button onClick={resetRun}>Uncheck everything</button>
+              <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
+              <button className="quiet warn" onClick={() => setConfirming(true)}>Delete list</button>
+            </>
+          ) : (
+            <>
+              <button className="big" onClick={() => setFocus(true)} disabled={!todo.length}>Start focus mode</button>
+              <button className={mine ? 'on' : ''} onClick={() => setMine(!mine)} aria-pressed={mine}>Just my items</button>
+              <button onClick={() => setEditing(true)}>Edit list</button>
+            </>
+          )}
         </div>
       </header>
 
-      {confirming && (
+      {editing && confirming && (
         <div className="confirm" role="group" aria-label="Confirm deleting this list">
           <p>Delete “{list.name}”{items.length ? ` and its ${items.length} item${items.length === 1 ? '' : 's'}` : ''} for everyone on this list? This can’t be undone.</p>
           <div className="actions">
@@ -197,25 +233,36 @@ function List({ list, user, onNotice, onDeleted }) {
         </div>
       )}
 
-      <form className="add" onSubmit={add}>
-        <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" placeholder="Add an item" aria-label="Item" />
-        <input value={zone} onChange={(e) => setZone(e.target.value)} list="zones" autoComplete="off" placeholder="Where is it? (bathroom, car…)" aria-label="Zone" />
-        <datalist id="zones">{zoneNames.map((z) => <option key={z} value={z} />)}</datalist>
-        <button>Add item</button>
-      </form>
+      {editing && (
+        <form className="add" onSubmit={add}>
+          <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" placeholder="Add an item" aria-label="Item" />
+          <input value={zone} onChange={(e) => setZone(e.target.value)} list="zones" autoComplete="off" placeholder="Where is it? (bathroom, car…)" aria-label="Zone" />
+          <datalist id="zones">{zoneNames.map((z) => <option key={z} value={z} />)}</datalist>
+          <button>Add item</button>
+        </form>
+      )}
 
-      {!items.length && <p className="empty">Nothing here yet. Add items in the order you’d walk through the house.</p>}
+      {!items.length && (editing
+        ? <p className="empty">Nothing here yet. Add items in the order you’d walk through the house.</p>
+        : <p className="empty">Nothing on this list yet. <button onClick={() => setEditing(true)}>Add items</button></p>)}
       {zones.map((z) => (
-        <section key={z}>
+        <section key={z} className={editing ? 'editing' : ''}>
           <h3>{z}</h3>
           <ul>{visible.filter((i) => !i.pin && (i.zone || 'Anywhere') === z).map(row)}</ul>
         </section>
       ))}
       {visible.some((i) => i.pin) && (
-        <section className="last">
+        <section className={`last${editing ? ' editing' : ''}`}>
           <h3>Last out the door</h3>
           <ul>{visible.filter((i) => i.pin).map(row)}</ul>
         </section>
+      )}
+
+      {undo && (
+        <div className="toast" role="status">
+          <span>Deleted “{undo.data.text}”.</span>
+          <button onClick={restore}>Undo</button>
+        </div>
       )}
     </>
   );

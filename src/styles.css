@@ -67,3 +67,8 @@ button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 button.danger:hover:not(:disabled){background:#8F2A14;border-color:#8F2A14;color:#fff}
 button.quiet.warn{color:var(--danger)}
 button.quiet.warn:hover:not(:disabled){background:#FBE9E4;color:var(--danger)}
+li label.row{display:flex;align-items:center;gap:.75rem;flex:1;cursor:pointer;padding:.3rem 0}
+section.editing h3{border-bottom-style:dashed}
+.empty button{margin-left:.5rem}
+.toast{position:fixed;right:1.25rem;bottom:1.25rem;display:flex;gap:1rem;align-items:center;background:var(--ink);color:var(--paper);padding:.75rem 1rem;border-radius:10px}
+.toast button{background:var(--paper);color:var(--ink);border-color:var(--paper)}
