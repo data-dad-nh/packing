@@ -78,7 +78,7 @@ export default function App() {
           ))}
         </nav>
         <form onSubmit={createList}>
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New list name" aria-label="New list name" />
+          <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder="New list name" aria-label="New list name" />
           <button>Create list</button>
         </form>
         <button className="quiet" onClick={() => signOut(auth)}>Sign out ({firstName(user.displayName)})</button>
@@ -86,26 +86,32 @@ export default function App() {
       <main>
         {notice && <p className="err" role="alert">{notice} <button className="quiet" onClick={() => setNotice('')}>Dismiss</button></p>}
         {current
-          ? <List key={current.id} list={current} user={user} onNotice={setNotice} />
+          ? <List key={current.id} list={current} user={user} onNotice={setNotice} onDeleted={() => setListId(null)} />
           : <p className="empty">{lists.length ? 'Pick a list on the left.' : 'Create your first list on the left, then send the invite link to your partner.'}</p>}
       </main>
     </div>
   );
 }
 
-function List({ list, user, onNotice }) {
+function List({ list, user, onNotice, onDeleted }) {
   const [items, setItems] = useState([]);
   const [text, setText] = useState('');
   const [zone, setZone] = useState('');
   const [mine, setMine] = useState(false);
   const [focus, setFocus] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
   const ref = (id) => doc(db, 'lists', list.id, 'items', id);
 
   useEffect(() => onSnapshot(
     collection(db, 'lists', list.id, 'items'),
     (s) => setItems(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.t - b.t)),
-    (e) => onNotice(plain(e))
+    (e) => {
+      // After someone deletes this list, the rules can no longer vouch for its items: only report if it still exists.
+      if (e.code !== 'permission-denied') return onNotice(plain(e));
+      getDoc(doc(db, 'lists', list.id)).then((d) => d.exists() && onNotice(plain(e))).catch(() => onNotice(plain(e)));
+    }
   ), [list.id]);
 
   const add = (e) => {
@@ -117,10 +123,25 @@ function List({ list, user, onNotice }) {
     setText('');
   };
   const patch = (id, data) => updateDoc(ref(id), data).catch((e) => onNotice(plain(e)));
+  // Batches are capped at 10 because each item write costs one rules lookup and Firestore allows 20 per batch.
+  const inBatches = async (refs, apply) => {
+    for (let k = 0; k < refs.length; k += 10) {
+      const b = writeBatch(db);
+      refs.slice(k, k + 10).forEach((r) => apply(b, r));
+      await b.commit();
+    }
+  };
   const resetRun = async () => {
-    const b = writeBatch(db);
-    items.filter((i) => i.done).forEach((i) => b.update(ref(i.id), { done: false }));
-    await b.commit().catch((e) => onNotice(plain(e)));
+    try { await inBatches(items.filter((i) => i.done).map((i) => ref(i.id)), (b, r) => b.update(r, { done: false })); }
+    catch (e) { onNotice(plain(e)); }
+  };
+  const removeList = async () => {
+    setBusy(true);
+    try {
+      await inBatches(items.map((i) => ref(i.id)), (b, r) => b.delete(r)); // items first: the rules need the list to exist
+      await deleteDoc(doc(db, 'lists', list.id));
+      onDeleted();
+    } catch (e) { onNotice(plain(e)); setBusy(false); }
   };
   const invite = async () => {
     await navigator.clipboard.writeText(`${location.origin}${location.pathname}#join=${list.id}`);
@@ -162,12 +183,23 @@ function List({ list, user, onNotice }) {
           <button className={mine ? 'on' : ''} onClick={() => setMine(!mine)} aria-pressed={mine}>Just my items</button>
           <button onClick={resetRun}>Uncheck everything</button>
           <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
+          <button className="quiet warn" onClick={() => setConfirming(true)}>Delete list</button>
         </div>
       </header>
 
+      {confirming && (
+        <div className="confirm" role="group" aria-label="Confirm deleting this list">
+          <p>Delete “{list.name}”{items.length ? ` and its ${items.length} item${items.length === 1 ? '' : 's'}` : ''} for everyone on this list? This can’t be undone.</p>
+          <div className="actions">
+            <button className="danger" onClick={removeList} disabled={busy}>{busy ? 'Deleting…' : 'Delete list'}</button>
+            <button onClick={() => setConfirming(false)} disabled={busy} autoFocus>Keep list</button>
+          </div>
+        </div>
+      )}
+
       <form className="add" onSubmit={add}>
-        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add an item" aria-label="Item" />
-        <input value={zone} onChange={(e) => setZone(e.target.value)} list="zones" placeholder="Where is it? (bathroom, car…)" aria-label="Zone" />
+        <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" placeholder="Add an item" aria-label="Item" />
+        <input value={zone} onChange={(e) => setZone(e.target.value)} list="zones" autoComplete="off" placeholder="Where is it? (bathroom, car…)" aria-label="Zone" />
         <datalist id="zones">{zoneNames.map((z) => <option key={z} value={z} />)}</datalist>
         <button>Add item</button>
       </form>

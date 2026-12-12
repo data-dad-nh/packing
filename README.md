@@ -10,7 +10,7 @@ Shared, ADHD-friendly checklists. React + Vite, Firebase (Google sign-in + Fires
 
 ## Using it
 - Create a list, press **Copy invite link**, send it to your partner. Opening the link while signed in adds them.
-- Pack in **focus mode** (one item at a time), mark items ★ for "Last out the door", assign items, and press **Start a fresh run** to uncheck everything for the next trip.
+- Pack in **focus mode** (one item at a time), mark items ★ for "Last out the door", assign items, and press **Uncheck everything** to reset a list for the next trip, and **Delete list** (with a confirmation) to remove a list for everyone on it.
 
 ## Local dev
 `npm install && npm run dev`

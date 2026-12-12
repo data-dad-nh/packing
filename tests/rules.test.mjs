@@ -55,3 +55,9 @@ test('creating a list requires being in members', async () => {
   await assertSucceeds(setDoc(doc(d, 'lists/L2'), { name: 'New', members: ['jay'], names: { jay: 'Jay' } }));
   await assertFails(setDoc(doc(d, 'lists/L3'), { name: 'Nope', members: ['someone-else'], names: {} }));
 });
+test('members can delete items, then the list; strangers cannot delete items', async () => {
+  await assertFails(deleteDoc(doc(as('stranger'), 'lists/L1/items/I1')));
+  const d = as('jay');
+  await assertSucceeds(deleteDoc(doc(d, 'lists/L1/items/I1')));
+  await assertSucceeds(deleteDoc(doc(d, 'lists/L1')));
+});
