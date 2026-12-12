@@ -110,6 +110,9 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState(null);
   const [dragId, setDragId] = useState(null);
+  const colKey = `cols:${user.uid}`;
+  const [cols, setCols] = useState(() => { try { const n = Number(localStorage.getItem(colKey)); return [1, 2, 3].includes(n) ? n : 1; } catch { return 1; } });
+  const pickCols = (n) => { setCols(n); try { localStorage.setItem(colKey, String(n)); } catch { /* private mode: just don't remember */ } };
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -266,6 +269,12 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
               <button className="big" onClick={() => setFocus(true)} disabled={!todo.length}>Start focus mode</button>
               <button className={mine ? 'on' : ''} onClick={() => setMine(!mine)} aria-pressed={mine}>Just my items</button>
               <button onClick={() => setEditing(true)}>Edit list</button>
+              <div className="seg" role="group" aria-label="Columns">
+                <span aria-hidden="true">Columns</span>
+                {[1, 2, 3].map((n) => (
+                  <button key={n} className={cols === n ? 'on' : ''} aria-pressed={cols === n} aria-label={`${n} column${n > 1 ? 's' : ''}`} onClick={() => pickCols(n)}>{n}</button>
+                ))}
+              </div>
             </>
           )}
         </div>
@@ -328,7 +337,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
           <DragOverlay>{dragId ? <div className="ghost">{labelOf(dragId)}</div> : null}</DragOverlay>
         </DndContext>
       ) : (
-        <>
+        <div className={`zones${cols > 1 ? ` multi c${cols}` : ''}`}>
           {zones.map((z) => (
             <section key={z}>
               <h3>{z}</h3>
@@ -341,7 +350,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
               <ul>{visible.filter((i) => i.pin).map(packRow)}</ul>
             </section>
           )}
-        </>
+        </div>
       )}
 
       {undo && (
