@@ -4,10 +4,10 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 
 // Paste your Firebase web app config here (it is safe to commit; Firestore rules do the protecting).
 const firebaseConfig = {
-  apiKey: 'YOUR_API_KEY',
-  authDomain: 'YOUR_PROJECT.firebaseapp.com',
-  projectId: 'YOUR_PROJECT',
-  appId: 'YOUR_APP_ID',
+  apiKey: 'AIzaSyCmIBEDtGQzQeRvsJAFO6AE_gT73HajgD4',
+  authDomain: 'packing-c4136.firebaseapp.com',
+  projectId: 'packing-c4136',
+  appId: '1:976840099537:web:3afecd00e9365250c967f0',
 };
 
 const app = initializeApp(firebaseConfig);
