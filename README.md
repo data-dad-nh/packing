@@ -3,7 +3,7 @@
 Shared, ADHD-friendly checklists. React + Vite, Firebase (Google sign-in + Firestore), hosted on GitHub Pages.
 
 ## One-time setup
-1. **Firebase:** create a project, add a Web app, and paste its config into `src/firebase.js`.
+1. **Firebase:** the web config for project `packing-c4136` is already in `src/firebase.js`.
 2. **Auth:** enable the Google provider, then add `<your-username>.github.io` under Authentication → Settings → Authorized domains.
 3. **Firestore:** create a database and publish the contents of `firestore.rules` as its rules.
 4. **GitHub:** push this folder to a new repo (branch `main`), then Settings → Pages → Source: **GitHub Actions**.

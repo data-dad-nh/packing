@@ -11,7 +11,7 @@ button.big{background:var(--go);border-color:var(--go);color:#fff;padding:.75rem
 button.big:hover:not(:disabled){background:#17594F;border-color:#17594F;color:#fff}
 button.quiet{border-color:transparent;background:none;text-decoration:underline;font-weight:400}
 :focus-visible{outline:3px solid var(--p0);outline-offset:2px}
-input,select{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:.5rem .7rem}
+input,select{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:10px;padding:.5rem .7rem}
 .app{display:grid;grid-template-columns:260px 1fr;min-height:100vh}
 aside{background:var(--ink);color:var(--paper);padding:1.5rem 1rem;display:flex;flex-direction:column;gap:1.25rem}
 aside h1{font-size:var(--t-lg)}

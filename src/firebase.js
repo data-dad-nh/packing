@@ -2,11 +2,13 @@ import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 
-// Paste your Firebase web app config here (it is safe to commit; Firestore rules do the protecting).
+// Firebase web config for project packing-c4136 (safe to commit; Firestore rules do the protecting).
 const firebaseConfig = {
   apiKey: 'AIzaSyCmIBEDtGQzQeRvsJAFO6AE_gT73HajgD4',
   authDomain: 'packing-c4136.firebaseapp.com',
   projectId: 'packing-c4136',
+  storageBucket: 'packing-c4136.firebasestorage.app',
+  messagingSenderId: '976840099537',
   appId: '1:976840099537:web:3afecd00e9365250c967f0',
 };
 
