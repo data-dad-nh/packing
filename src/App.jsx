@@ -6,6 +6,13 @@ import {
 } from 'firebase/firestore';
 import { auth, db, provider } from './firebase';
 
+const plain = (e) => ({
+  'permission-denied': 'You don’t have access to that list. Ask for a fresh invite link, or check that the Firestore rules are published.',
+  unavailable: 'Can’t reach the server right now. Changes will sync when you’re back online.',
+  'auth/unauthorized-domain': 'This site’s address isn’t approved for sign-in. In Firebase, add it under Authentication › Settings › Authorized domains.',
+  'auth/popup-closed-by-user': 'The sign-in window closed before you finished. Try signing in again.',
+  'auth/popup-blocked': 'Your browser blocked the sign-in window. Allow pop-ups for this site, then try again.',
+}[e?.code] || e?.message || 'Something went wrong. Try again.');
 const firstName = (n = '') => n.split(' ')[0] || 'Guest';
 
 export default function App() {
@@ -22,7 +29,7 @@ export default function App() {
     return onSnapshot(
       query(collection(db, 'lists'), where('members', 'array-contains', user.uid)),
       (s) => setLists(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name))),
-      (e) => setNotice(e.message)
+      (e) => setNotice(plain(e))
     );
   }, [user]);
 
@@ -36,7 +43,7 @@ export default function App() {
         if (!(await getDoc(ref)).exists()) throw new Error('That invite link doesn’t match a list.');
         await updateDoc(ref, { members: arrayUnion(user.uid), [`names.${user.uid}`]: firstName(user.displayName) });
         setListId(m[1]);
-      } catch (e) { setNotice(e.message); }
+      } catch (e) { setNotice(plain(e)); }
       history.replaceState(null, '', location.pathname);
     })();
   }, [user]);
@@ -52,10 +59,10 @@ export default function App() {
 
   if (user === undefined) return <p className="center">Loading…</p>;
   if (!user) return (
-    <main className="signin">
+    <main className="signin tag">
       <h1>Packing lists</h1>
-      <p>Shared checklists that tell you what’s next, so nothing gets left on the bed.</p>
-      <button className="big" onClick={() => signInWithPopup(auth, provider).catch((e) => setNotice(e.message))}>Sign in with Google</button>
+      <p>Packing lists you can check off together, one item at a time.</p>
+      <button className="big" onClick={() => signInWithPopup(auth, provider).catch((e) => setNotice(plain(e)))}>Sign in with Google</button>
       {notice && <p className="err">{notice}</p>}
     </main>
   );
@@ -98,7 +105,7 @@ function List({ list, user, onNotice }) {
   useEffect(() => onSnapshot(
     collection(db, 'lists', list.id, 'items'),
     (s) => setItems(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.t - b.t)),
-    (e) => onNotice(e.message)
+    (e) => onNotice(plain(e))
   ), [list.id]);
 
   const add = (e) => {
@@ -106,14 +113,14 @@ function List({ list, user, onNotice }) {
     if (!text.trim()) return;
     addDoc(collection(db, 'lists', list.id, 'items'), {
       text: text.trim(), zone: zone.trim(), assignee: 'either', done: false, pin: false, t: Date.now(),
-    }).catch((e2) => onNotice(e2.message));
+    }).catch((e2) => onNotice(plain(e2)));
     setText('');
   };
-  const patch = (id, data) => updateDoc(ref(id), data).catch((e) => onNotice(e.message));
+  const patch = (id, data) => updateDoc(ref(id), data).catch((e) => onNotice(plain(e)));
   const resetRun = async () => {
     const b = writeBatch(db);
     items.filter((i) => i.done).forEach((i) => b.update(ref(i.id), { done: false }));
-    await b.commit().catch((e) => onNotice(e.message));
+    await b.commit().catch((e) => onNotice(plain(e)));
   };
   const invite = async () => {
     await navigator.clipboard.writeText(`${location.origin}${location.pathname}#join=${list.id}`);
@@ -152,8 +159,8 @@ function List({ list, user, onNotice }) {
         <p className="count">{done} of {visible.length} packed</p>
         <div className="actions">
           <button className="big" onClick={() => setFocus(true)} disabled={!todo.length}>Start focus mode</button>
-          <button onClick={() => setMine(!mine)} aria-pressed={mine}>{mine ? 'Showing mine + either' : 'Show just mine'}</button>
-          <button onClick={resetRun}>Start a fresh run</button>
+          <button className={mine ? 'on' : ''} onClick={() => setMine(!mine)} aria-pressed={mine}>Just my items</button>
+          <button onClick={resetRun}>Uncheck everything</button>
           <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
         </div>
       </header>
