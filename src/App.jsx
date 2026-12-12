@@ -4,7 +4,11 @@ import {
   addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot,
   query, serverTimestamp, setDoc, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
+import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, pointerWithin, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import { auth, db, provider } from './firebase';
+import { groupOf, placeT, renumber, zoneName, zoneOrder } from './order';
 
 const plain = (e) => ({
   'permission-denied': 'You don’t have access to that list. Ask for a fresh invite link, or check that the Firestore rules are published.',
@@ -105,6 +109,12 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [undo, setUndo] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+  const listRef = doc(db, 'lists', list.id);
   const ref = (id) => doc(db, 'lists', list.id, 'items', id);
 
   useEffect(() => onSnapshot(
@@ -129,7 +139,57 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     addDoc(collection(db, 'lists', list.id, 'items'), {
       text: text.trim(), zone: zone.trim(), assignee: 'either', done: false, pin: false, t: Date.now(),
     }).catch((e2) => onNotice(plain(e2)));
+    const z = zone.trim() || 'Anywhere';
+    const order = zoneOrder(list.zones, items);
+    if (!order.includes(z)) updateDoc(listRef, { zones: [...order, z] }).catch((e2) => onNotice(plain(e2)));
     setText('');
+  };
+  const moveZone = (z, dir) => {
+    const order = zoneOrder(list.zones, items);
+    const k = order.indexOf(z), j = k + dir;
+    if (k < 0 || j < 0 || j >= order.length) return;
+    [order[k], order[j]] = [order[j], order[k]];
+    updateDoc(listRef, { zones: order }).catch((e) => onNotice(plain(e)));
+  };
+  const labelOf = (id) => items.find((i) => i.id === id)?.text || 'item';
+  const groupLabel = (g) => (g === 'pin' ? 'Last out the door' : String(g).slice(2));
+  const announcements = {
+    onDragStart: ({ active }) => `Picked up ${labelOf(active.id)}.`,
+    onDragOver: ({ active, over }) => (over
+      ? `${labelOf(active.id)} is over ${over.data.current?.type === 'item' ? labelOf(over.id) : `the ${groupLabel(over.data.current?.group)} section`}.`
+      : `${labelOf(active.id)} is not over a drop area.`),
+    onDragEnd: ({ active }) => `Dropped ${labelOf(active.id)}.`,
+    onDragCancel: ({ active }) => `Moving ${labelOf(active.id)} was cancelled.`,
+  };
+  const onDragEnd = ({ active, over }) => {
+    setDragId(null);
+    if (!over || over.id === active.id) return;
+    const item = items.find((i) => i.id === active.id);
+    const group = over.data.current?.group;
+    if (!item || !group) return;
+    const rest = items.filter((i) => i.id !== item.id && groupOf(i) === group);
+    let idx = rest.length; // dropped on a section: go to the end
+    if (over.data.current.type === 'item') {
+      let after;
+      if (groupOf(item) === group) {
+        // same zone: moving down lands after the row you dropped on, moving up lands before it
+        const same = items.filter((i) => groupOf(i) === group);
+        after = same.findIndex((i) => i.id === item.id) < same.findIndex((i) => i.id === over.id);
+      } else {
+        // other zone: go by which half of the row the dragged item sits over
+        const a = active.rect.current.translated;
+        after = !!a && a.top + a.height / 2 > over.rect.top + over.rect.height / 2;
+      }
+      idx = rest.findIndex((i) => i.id === over.id) + (after ? 1 : 0);
+    }
+    const zn = group.slice(2);
+    const attrs = group === 'pin' ? { pin: true } : { pin: false, zone: zn === 'Anywhere' ? '' : zn };
+    const { t, renumber: crowded } = placeT(rest[idx - 1], rest[idx]);
+    if (!crowded) { patch(item.id, { ...attrs, t }); return; }
+    const order = [...rest.slice(0, idx), item, ...rest.slice(idx)];
+    const ts = renumber(order);
+    inBatches(order.map((x) => ref(x.id)), (b, r) => b.update(r, r.id === item.id ? { ...attrs, t: ts[r.id] } : { t: ts[r.id] }))
+      .catch((e) => onNotice(plain(e)));
   };
   const patch = (id, data) => updateDoc(ref(id), data).catch((e) => onNotice(plain(e)));
   const removeItem = async (i) => {
@@ -166,9 +226,10 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const mem = list.members;
   const visible = items.filter((i) => editing || !mine || i.assignee === 'either' || i.assignee === user.uid);
   const done = visible.filter((i) => i.done).length;
-  const zones = [...new Set(visible.filter((i) => !i.pin).map((i) => i.zone || 'Anywhere'))];
+  const zones = zoneOrder(list.zones, visible);
   const zoneNames = [...new Set(items.map((i) => i.zone).filter(Boolean))];
-  const todo = [...visible.filter((i) => !i.done && !i.pin), ...visible.filter((i) => !i.done && i.pin)];
+  const ordered = [...zones.flatMap((z) => visible.filter((i) => !i.pin && zoneName(i) === z)), ...visible.filter((i) => i.pin)];
+  const todo = ordered.filter((i) => !i.done);
 
   if (focus) return <Focus todo={todo} mem={mem} names={list.names} onDone={(i) => patch(i.id, { done: true })} exit={() => setFocus(false)} />;
 
@@ -184,19 +245,6 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       </li>
     );
   };
-  const editRow = (i) => (
-    <li key={i.id} className={i.done ? 'done' : ''}>
-      <span className="txt">{i.text}</span>
-      <select value={i.assignee} onChange={(e) => patch(i.id, { assignee: e.target.value })} aria-label={`Who packs ${i.text}`}
-        className={i.assignee === 'either' ? '' : `p${mem.indexOf(i.assignee)}`}>
-        <option value="either">Either</option>
-        {mem.map((u) => <option key={u} value={u}>{list.names?.[u] || 'Member'}</option>)}
-      </select>
-      <button className={`icon ${i.pin ? 'pinned' : ''}`} onClick={() => patch(i.id, { pin: !i.pin })} aria-pressed={i.pin} aria-label={`Last out the door: ${i.text}`} title="Last out the door">★</button>
-      <button className="icon" onClick={() => removeItem(i)} title="Delete item" aria-label={`Delete ${i.text}`}>✕</button>
-    </li>
-  );
-  const row = editing ? editRow : packRow;
 
   return (
     <>
@@ -245,17 +293,55 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       {!items.length && (editing
         ? <p className="empty">Nothing here yet. Add items in the order you’d walk through the house.</p>
         : <p className="empty">Nothing on this list yet. <button onClick={() => setEditing(true)}>Add items</button></p>)}
-      {zones.map((z) => (
-        <section key={z} className={editing ? 'editing' : ''}>
-          <h3>{z}</h3>
-          <ul>{visible.filter((i) => !i.pin && (i.zone || 'Anywhere') === z).map(row)}</ul>
-        </section>
-      ))}
-      {visible.some((i) => i.pin) && (
-        <section className={`last${editing ? ' editing' : ''}`}>
-          <h3>Last out the door</h3>
-          <ul>{visible.filter((i) => i.pin).map(row)}</ul>
-        </section>
+      {editing ? (
+        <DndContext sensors={sensors} collisionDetection={collide} accessibility={{ announcements, screenReaderInstructions: { draggable: 'To pick up an item, press space. Use the arrow keys to move it, space to drop it, escape to cancel.' } }}
+          onDragStart={({ active }) => setDragId(active.id)} onDragEnd={onDragEnd} onDragCancel={() => setDragId(null)}>
+          {zones.map((z, k) => {
+            const group = `z:${z}`;
+            const rows = visible.filter((i) => !i.pin && zoneName(i) === z);
+            return (
+              <DropSection key={z} group={group} className="editing">
+                <h3>
+                  <span>{z}</span>
+                  <span className="zmove">
+                    <button className="icon" onClick={() => moveZone(z, -1)} disabled={k === 0} aria-label={`Move ${z} up`}><Chev up /></button>
+                    <button className="icon" onClick={() => moveZone(z, 1)} disabled={k === zones.length - 1} aria-label={`Move ${z} down`}><Chev /></button>
+                  </span>
+                </h3>
+                <SortableContext items={rows.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+                  <ul>{rows.map((i) => <EditRow key={i.id} i={i} group={group} mem={mem} names={list.names} patch={patch} removeItem={removeItem} />)}</ul>
+                </SortableContext>
+              </DropSection>
+            );
+          })}
+          {(visible.some((i) => i.pin) || dragId) && (
+            <DropSection group="pin" className="last editing">
+              <h3><span>Last out the door</span></h3>
+              <SortableContext items={visible.filter((i) => i.pin).map((i) => i.id)} strategy={verticalListSortingStrategy}>
+                <ul>
+                  {visible.filter((i) => i.pin).map((i) => <EditRow key={i.id} i={i} group="pin" mem={mem} names={list.names} patch={patch} removeItem={removeItem} />)}
+                  {!visible.some((i) => i.pin) && <li className="hint">Drop here to pin it last.</li>}
+                </ul>
+              </SortableContext>
+            </DropSection>
+          )}
+          <DragOverlay>{dragId ? <div className="ghost">{labelOf(dragId)}</div> : null}</DragOverlay>
+        </DndContext>
+      ) : (
+        <>
+          {zones.map((z) => (
+            <section key={z}>
+              <h3>{z}</h3>
+              <ul>{visible.filter((i) => !i.pin && zoneName(i) === z).map(packRow)}</ul>
+            </section>
+          ))}
+          {visible.some((i) => i.pin) && (
+            <section className="last">
+              <h3>Last out the door</h3>
+              <ul>{visible.filter((i) => i.pin).map(packRow)}</ul>
+            </section>
+          )}
+        </>
       )}
 
       {undo && (
@@ -265,6 +351,41 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
         </div>
       )}
     </>
+  );
+}
+
+// A row directly under the pointer wins over its section; otherwise nearest centre (keyboard, gaps, headings).
+const collide = (args) => {
+  const rows = pointerWithin(args).filter((c) => args.droppableContainers.find((d) => d.id === c.id)?.data.current?.type === 'item');
+  return rows.length ? rows : closestCenter(args);
+};
+
+const Chev = ({ up }) => (
+  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d={up ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+);
+
+function DropSection({ group, className, children }) {
+  const { setNodeRef, isOver } = useDroppable({ id: `sec:${group}`, data: { type: 'section', group } });
+  return <section ref={setNodeRef} className={`${className}${isOver ? ' drop-target' : ''}`}>{children}</section>;
+}
+
+function EditRow({ i, group, mem, names, patch, removeItem }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } = useSortable({ id: i.id, data: { type: 'item', group } });
+  const cls = [i.done && 'done', isDragging && 'dragging', isOver && !isDragging && 'drop-target'].filter(Boolean).join(' ');
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cls}>
+      <button className="grip" {...attributes} {...listeners} aria-label={`Reorder ${i.text}`} title="Drag to reorder">
+        <svg viewBox="0 0 10 16" width="10" height="16" aria-hidden="true" fill="currentColor">{[2, 8, 14].flatMap((y) => [2, 8].map((x) => <circle key={`${x}${y}`} cx={x} cy={y} r="1.5" />))}</svg>
+      </button>
+      <span className="txt">{i.text}</span>
+      <select value={i.assignee} onChange={(e) => patch(i.id, { assignee: e.target.value })} aria-label={`Who packs ${i.text}`}
+        className={i.assignee === 'either' ? '' : `p${mem.indexOf(i.assignee)}`}>
+        <option value="either">Either</option>
+        {mem.map((u) => <option key={u} value={u}>{names?.[u] || 'Member'}</option>)}
+      </select>
+      <button className={`icon ${i.pin ? 'pinned' : ''}`} onClick={() => patch(i.id, { pin: !i.pin })} aria-pressed={i.pin} aria-label={`Last out the door: ${i.text}`} title="Last out the door">★</button>
+      <button className="icon" onClick={() => removeItem(i)} title="Delete item" aria-label={`Delete ${i.text}`}>✕</button>
+    </li>
   );
 }
 

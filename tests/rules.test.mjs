@@ -61,3 +61,7 @@ test('members can delete items, then the list; strangers cannot delete items', a
   await assertSucceeds(deleteDoc(doc(d, 'lists/L1/items/I1')));
   await assertSucceeds(deleteDoc(doc(d, 'lists/L1')));
 });
+test('members can save the zone order on a list; non-members cannot', async () => {
+  await assertSucceeds(updateDoc(doc(as('jay'), 'lists/L1'), { zones: ['Bathroom', 'Garage'] }));
+  await assertFails(updateDoc(doc(as('stranger'), 'lists/L1'), { zones: ['x'] }));
+});

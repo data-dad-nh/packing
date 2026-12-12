@@ -1,0 +1,42 @@
+// Run: node --test tests/order.test.mjs   (no dependencies)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { zoneOrder, placeT, renumber, groupOf } from '../src/order.js';
+
+const it = (id, zone, t, pin = false) => ({ id, zone, t, pin });
+
+test('zone order: saved order wins, unsaved zones follow by first appearance, empty zones vanish', () => {
+  const items = [it('a', 'Bedroom', 1), it('b', 'Bathroom', 2), it('c', 'Garage', 3), it('d', '', 4)];
+  assert.deepEqual(zoneOrder(['Garage', 'Gone', 'Bathroom'], items), ['Garage', 'Bathroom', 'Bedroom', 'Anywhere']);
+  assert.deepEqual(zoneOrder(undefined, items), ['Bedroom', 'Bathroom', 'Garage', 'Anywhere']);
+});
+test('pinned items do not create zone sections; groups are stable keys', () => {
+  assert.deepEqual(zoneOrder([], [it('a', 'Hall', 1, true), it('b', 'Car', 2)]), ['Car']);
+  assert.equal(groupOf(it('a', '', 1, true)), 'pin');
+  assert.equal(groupOf(it('a', '', 1)), 'z:Anywhere');
+});
+test('placeT: ends, middle, empty', () => {
+  assert.equal(placeT(undefined, undefined).t > 0, true);
+  assert.equal(placeT({ t: 10 }, undefined).t, 1010);
+  assert.equal(placeT(undefined, { t: 10 }).t, -990);
+  assert.equal(placeT({ t: 10 }, { t: 20 }).t, 15);
+  assert.equal(placeT({ t: 10 }, { t: 10.01 }).renumber, true);
+});
+test('repeatedly inserting into the same gap never breaks order (renumbers when crowded)', () => {
+  const base = 1_765_000_000_000; // realistic Date.now() magnitude
+  let list = [{ id: 'first', t: base }, { id: 'last', t: base + 1 }];
+  let renumbers = 0;
+  for (let n = 0; n < 200; n++) {
+    const r = placeT(list[0], list[1]); // always squeeze in right after the first item
+    const item = { id: 'n' + n };
+    if (r.renumber) {
+      renumbers++;
+      const ordered = [list[0], item, ...list.slice(1)];
+      const ts = renumber(ordered, base);
+      list = ordered.map((x) => ({ id: x.id, t: ts[x.id] }));
+    } else list = [list[0], { id: item.id, t: r.t }, ...list.slice(1)];
+    for (let k = 1; k < list.length; k++) assert.ok(list[k].t > list[k - 1].t, `order broke at insert ${n}`);
+  }
+  assert.ok(renumbers > 0, 'expected at least one renumber in 200 squeezes');
+  assert.equal(list[0].id, 'first'); assert.equal(list.at(-1).id, 'last'); assert.equal(list.length, 202);
+});
