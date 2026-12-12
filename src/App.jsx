@@ -1,0 +1,204 @@
+import { useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot,
+  query, serverTimestamp, updateDoc, where, writeBatch,
+} from 'firebase/firestore';
+import { auth, db, provider } from './firebase';
+
+const firstName = (n = '') => n.split(' ')[0] || 'Guest';
+
+export default function App() {
+  const [user, setUser] = useState(undefined);
+  const [lists, setLists] = useState([]);
+  const [listId, setListId] = useState(null);
+  const [name, setName] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => onAuthStateChanged(auth, setUser), []);
+
+  useEffect(() => {
+    if (!user) return;
+    return onSnapshot(
+      query(collection(db, 'lists'), where('members', 'array-contains', user.uid)),
+      (s) => setLists(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.name.localeCompare(b.name))),
+      (e) => setNotice(e.message)
+    );
+  }, [user]);
+
+  // Invite links look like  #join=<listId>
+  useEffect(() => {
+    const m = location.hash.match(/join=([\w-]+)/);
+    if (!user || !m) return;
+    (async () => {
+      try {
+        const ref = doc(db, 'lists', m[1]);
+        if (!(await getDoc(ref)).exists()) throw new Error('That invite link doesn’t match a list.');
+        await updateDoc(ref, { members: arrayUnion(user.uid), [`names.${user.uid}`]: firstName(user.displayName) });
+        setListId(m[1]);
+      } catch (e) { setNotice(e.message); }
+      history.replaceState(null, '', location.pathname);
+    })();
+  }, [user]);
+
+  const createList = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const ref = await addDoc(collection(db, 'lists'), {
+      name: name.trim(), members: [user.uid], names: { [user.uid]: firstName(user.displayName) }, created: serverTimestamp(),
+    });
+    setName(''); setListId(ref.id);
+  };
+
+  if (user === undefined) return <p className="center">Loading…</p>;
+  if (!user) return (
+    <main className="signin">
+      <h1>Packing lists</h1>
+      <p>Shared checklists that tell you what’s next, so nothing gets left on the bed.</p>
+      <button className="big" onClick={() => signInWithPopup(auth, provider).catch((e) => setNotice(e.message))}>Sign in with Google</button>
+      {notice && <p className="err">{notice}</p>}
+    </main>
+  );
+
+  const current = lists.find((l) => l.id === listId) || null;
+  return (
+    <div className="app">
+      <aside>
+        <h1>Packing lists</h1>
+        <nav aria-label="Your lists">
+          {lists.map((l) => (
+            <button key={l.id} className={l.id === listId ? 'on' : ''} onClick={() => setListId(l.id)}>{l.name}</button>
+          ))}
+        </nav>
+        <form onSubmit={createList}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="New list name" aria-label="New list name" />
+          <button>Create list</button>
+        </form>
+        <button className="quiet" onClick={() => signOut(auth)}>Sign out ({firstName(user.displayName)})</button>
+      </aside>
+      <main>
+        {notice && <p className="err" role="alert">{notice} <button className="quiet" onClick={() => setNotice('')}>Dismiss</button></p>}
+        {current
+          ? <List key={current.id} list={current} user={user} onNotice={setNotice} />
+          : <p className="empty">{lists.length ? 'Pick a list on the left.' : 'Create your first list on the left, then send the invite link to your partner.'}</p>}
+      </main>
+    </div>
+  );
+}
+
+function List({ list, user, onNotice }) {
+  const [items, setItems] = useState([]);
+  const [text, setText] = useState('');
+  const [zone, setZone] = useState('');
+  const [mine, setMine] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const ref = (id) => doc(db, 'lists', list.id, 'items', id);
+
+  useEffect(() => onSnapshot(
+    collection(db, 'lists', list.id, 'items'),
+    (s) => setItems(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => a.t - b.t)),
+    (e) => onNotice(e.message)
+  ), [list.id]);
+
+  const add = (e) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    addDoc(collection(db, 'lists', list.id, 'items'), {
+      text: text.trim(), zone: zone.trim(), assignee: 'either', done: false, pin: false, t: Date.now(),
+    }).catch((e2) => onNotice(e2.message));
+    setText('');
+  };
+  const patch = (id, data) => updateDoc(ref(id), data).catch((e) => onNotice(e.message));
+  const resetRun = async () => {
+    const b = writeBatch(db);
+    items.filter((i) => i.done).forEach((i) => b.update(ref(i.id), { done: false }));
+    await b.commit().catch((e) => onNotice(e.message));
+  };
+  const invite = async () => {
+    await navigator.clipboard.writeText(`${location.origin}${location.pathname}#join=${list.id}`);
+    setCopied(true); setTimeout(() => setCopied(false), 2000);
+  };
+
+  const mem = list.members;
+  const visible = items.filter((i) => !mine || i.assignee === 'either' || i.assignee === user.uid);
+  const done = visible.filter((i) => i.done).length;
+  const zones = [...new Set(visible.filter((i) => !i.pin).map((i) => i.zone || 'Anywhere'))];
+  const zoneNames = [...new Set(items.map((i) => i.zone).filter(Boolean))];
+  const todo = [...visible.filter((i) => !i.done && !i.pin), ...visible.filter((i) => !i.done && i.pin)];
+
+  if (focus) return <Focus todo={todo} mem={mem} names={list.names} onDone={(i) => patch(i.id, { done: true })} exit={() => setFocus(false)} />;
+
+  const row = (i) => (
+    <li key={i.id} className={i.done ? 'done' : ''}>
+      <input type="checkbox" checked={i.done} onChange={() => patch(i.id, { done: !i.done })} aria-label={`Packed: ${i.text}`} />
+      <span className="txt">{i.text}</span>
+      <select value={i.assignee} onChange={(e) => patch(i.id, { assignee: e.target.value })} aria-label={`Who packs ${i.text}`}
+        className={i.assignee === 'either' ? '' : `p${mem.indexOf(i.assignee)}`}>
+        <option value="either">Either</option>
+        {mem.map((u) => <option key={u} value={u}>{list.names?.[u] || 'Member'}</option>)}
+      </select>
+      <button className={`icon ${i.pin ? 'pinned' : ''}`} onClick={() => patch(i.id, { pin: !i.pin })} aria-pressed={i.pin} aria-label={`Last out the door: ${i.text}`} title="Last out the door">★</button>
+      <button className="icon" onClick={() => deleteDoc(ref(i.id))} title="Delete item" aria-label={`Delete ${i.text}`}>✕</button>
+    </li>
+  );
+
+  return (
+    <>
+      <header>
+        <h2>{list.name}</h2>
+        <p className="who">{mem.map((u, k) => <span key={u} className={`chip p${k}`}>{list.names?.[u] || 'Member'}</span>)}</p>
+        <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemax={visible.length}><i style={{ width: visible.length ? `${(done / visible.length) * 100}%` : 0 }} /></div>
+        <p className="count">{done} of {visible.length} packed</p>
+        <div className="actions">
+          <button className="big" onClick={() => setFocus(true)} disabled={!todo.length}>Start focus mode</button>
+          <button onClick={() => setMine(!mine)} aria-pressed={mine}>{mine ? 'Showing mine + either' : 'Show just mine'}</button>
+          <button onClick={resetRun}>Start a fresh run</button>
+          <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
+        </div>
+      </header>
+
+      <form className="add" onSubmit={add}>
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add an item" aria-label="Item" />
+        <input value={zone} onChange={(e) => setZone(e.target.value)} list="zones" placeholder="Where is it? (bathroom, car…)" aria-label="Zone" />
+        <datalist id="zones">{zoneNames.map((z) => <option key={z} value={z} />)}</datalist>
+        <button>Add item</button>
+      </form>
+
+      {!items.length && <p className="empty">Nothing here yet. Add items in the order you’d walk through the house.</p>}
+      {zones.map((z) => (
+        <section key={z}>
+          <h3>{z}</h3>
+          <ul>{visible.filter((i) => !i.pin && (i.zone || 'Anywhere') === z).map(row)}</ul>
+        </section>
+      ))}
+      {visible.some((i) => i.pin) && (
+        <section className="last">
+          <h3>Last out the door</h3>
+          <ul>{visible.filter((i) => i.pin).map(row)}</ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+function Focus({ todo, mem, names, onDone, exit }) {
+  const [skip, setSkip] = useState(0);
+  if (!todo.length) return (
+    <div className="tag"><h2>All packed.</h2><button className="big" onClick={exit}>Back to the list</button></div>
+  );
+  const i = todo[skip % todo.length];
+  const k = mem.indexOf(i.assignee);
+  return (
+    <div className="tag">
+      <p className="where">{i.pin ? 'Last out the door' : i.zone || 'Anywhere'}{k >= 0 && <span className={`chip p${k}`}>{names?.[i.assignee]}</span>}</p>
+      <h2>{i.text}</h2>
+      <div className="actions">
+        <button className="big" onClick={() => onDone(i)}>Packed it</button>
+        {todo.length > 1 && <button onClick={() => setSkip(skip + 1)}>Later</button>}
+        <button className="quiet" onClick={exit}>Leave focus mode</button>
+      </div>
+      <p className="count">{todo.length} left</p>
+    </div>
+  );
+}
