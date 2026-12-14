@@ -87,7 +87,7 @@ section h3{display:flex;align-items:center;justify-content:space-between}
 .zones.multi{column-width:16rem;column-gap:2.5rem}
 .zones.c2{column-count:2}
 .zones.c3{column-count:3}
-.zones.multi section{break-inside:avoid;margin-top:0;margin-bottom:1.75rem}
+.zones.multi section{break-inside:avoid;margin:0;padding-bottom:1.75rem}
 .zones.multi section.last{column-span:all;margin-bottom:0}
 .zones.multi section.last ul{column-gap:2.5rem;column-width:16rem}
 .zones.c2 section.last ul{column-count:2}
