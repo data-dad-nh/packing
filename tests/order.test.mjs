@@ -1,7 +1,7 @@
 // Run: node --test tests/order.test.mjs   (no dependencies)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOrder, groupName, placeT, renumber, groupOf } from '../src/order.js';
+import { groupOrder, groupName, placeT, renumber, groupOf, metaTags } from '../src/order.js';
 
 const it = (id, zone, t, pin = false) => ({ id, zone, t, pin });
 
@@ -54,4 +54,13 @@ test('categories group on their own field, with their own blank name and saved o
   assert.deepEqual(groupOrder(['Closet'], items, 'zone'), ['Closet', 'Bathroom']); // locations are unaffected by the category order
   assert.equal(groupOf(items[0], 'category'), 'g:Toiletries');
   assert.equal(groupOf({ ...items[0], pin: true }, 'category'), 'pin');
+});
+
+test('chips show the attribute you are not grouped by; blank values show nothing; pinned items show both', () => {
+  const i = { zone: 'Bathroom', category: 'Toiletries' };
+  assert.deepEqual(metaTags(i, 'zone'), [['Category', 'Toiletries']]);
+  assert.deepEqual(metaTags(i, 'category'), [['Location', 'Bathroom']]);
+  assert.deepEqual(metaTags({ zone: 'Bathroom', category: '' }, 'zone'), []);
+  assert.deepEqual(metaTags({ zone: '' }, 'category'), []);
+  assert.deepEqual(metaTags({ ...i, pin: true }, 'zone'), [['Location', 'Bathroom'], ['Category', 'Toiletries']]);
 });

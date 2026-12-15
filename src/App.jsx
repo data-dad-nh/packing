@@ -8,7 +8,7 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, 
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { auth, db, provider } from './firebase';
-import { BLANK, groupName, groupOf, groupOrder, placeT, renumber } from './order';
+import { BLANK, groupName, groupOf, groupOrder, metaTags, placeT, renumber } from './order';
 
 const plain = (e) => ({
   'permission-denied': 'You don’t have access to that list. Ask for a fresh invite link, or check that the Firestore rules are published.',
@@ -258,16 +258,22 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const ordered = [...groups.flatMap(inGroup), ...visible.filter((i) => i.pin)];
   const todo = ordered.filter((i) => !i.done);
 
-  if (focus) return <Focus todo={todo} mem={mem} names={list.names} onDone={(i) => patch(i.id, { done: true })} exit={() => setFocus(false)} />;
+  if (focus) return <Focus todo={todo} mem={mem} names={list.names} mode={mode} onDone={(i) => patch(i.id, { done: true })} exit={() => setFocus(false)} />;
 
   const packRow = (i) => {
     const k = mem.indexOf(i.assignee);
+    const tags = metaTags(i, mode);
     return (
       <li key={i.id} className={i.done ? 'done' : ''}>
         <label className="row">
           <input type="checkbox" checked={i.done} onChange={() => patch(i.id, { done: !i.done })} aria-label={`Packed: ${i.text}`} />
           <span className="txt">{i.text}</span>
-          {k >= 0 && <span className={`chip p${k}`}>{list.names?.[i.assignee] || 'Member'}</span>}
+          {(tags.length > 0 || k >= 0) && (
+            <span className="chips">
+              {tags.map(([kind, value]) => <MetaChip key={kind} kind={kind} value={value} />)}
+              {k >= 0 && <span className={`chip p${k}`}>{list.names?.[i.assignee] || 'Member'}</span>}
+            </span>
+          )}
         </label>
       </li>
     );
@@ -410,6 +416,10 @@ const collide = (args) => {
   return rows.length ? rows : closestCenter(args);
 };
 
+const MetaChip = ({ kind, value }) => (
+  <span className="chip meta" title={`${kind}: ${value}`}><span className="sr">{kind}: </span>{value}</span>
+);
+
 const Chev = ({ up }) => (
   <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d={up ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'} fill="none" stroke="currentColor" strokeWidth="2" /></svg>
 );
@@ -446,7 +456,7 @@ function EditRow({ i, group, mem, names, patch, setAttr, removeItem }) {
   );
 }
 
-function Focus({ todo, mem, names, onDone, exit }) {
+function Focus({ todo, mem, names, mode, onDone, exit }) {
   const [skip, setSkip] = useState(0);
   if (!todo.length) return (
     <div className="tag"><h2>All packed.</h2><button className="big" onClick={exit}>Back to the list</button></div>
@@ -455,7 +465,11 @@ function Focus({ todo, mem, names, onDone, exit }) {
   const k = mem.indexOf(i.assignee);
   return (
     <div className="tag">
-      <p className="where">{i.pin ? 'Last out the door' : i.zone || 'Anywhere'}{k >= 0 && <span className={`chip p${k}`}>{names?.[i.assignee]}</span>}</p>
+      <p className="where">
+        {i.pin ? 'Last out the door' : groupName(i, mode)}
+        {metaTags(i, mode).map(([kind, value]) => <MetaChip key={kind} kind={kind} value={value} />)}
+        {k >= 0 && <span className={`chip p${k}`}>{names?.[i.assignee]}</span>}
+      </p>
       <h2>{i.text}</h2>
       <div className="actions">
         <button className="big" onClick={() => onDone(i)}>Packed it</button>

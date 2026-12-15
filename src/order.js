@@ -27,3 +27,11 @@ export const placeT = (prev, next) => {
 };
 
 export const renumber = (ordered, base = Date.now()) => Object.fromEntries(ordered.map((x, k) => [x.id, base + k * GAP]));
+
+// Chips: the attribute the list is NOT grouped by. Pinned items sit outside both groupings, so they show both.
+export const metaTags = (i, mode = 'zone') => {
+  const loc = i.zone ? [['Location', i.zone]] : [];
+  const cat = i.category ? [['Category', i.category]] : [];
+  if (i.pin) return [...loc, ...cat];
+  return mode === 'category' ? loc : cat;
+};

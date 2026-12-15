@@ -103,3 +103,9 @@ li.editrow .txt{flex:1 1 11rem}
 .add input:first-child{grid-column:1 / 3}
 .add button{grid-column:3;grid-row:1;white-space:nowrap}
 @media (max-width:760px){.add input:first-child,.add button{grid-column:auto;grid-row:auto}}
+.chips{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:.4rem}
+.chips .chip,.where .chip{margin-right:0}
+.where .chip{margin-left:.6rem}
+.chip.meta{background:none;color:var(--muted);border:1.5px solid var(--line);font-weight:400;white-space:nowrap;max-width:10rem;overflow:hidden;text-overflow:ellipsis}
+li label.row .txt{min-width:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
