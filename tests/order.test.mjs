@@ -1,19 +1,19 @@
 // Run: node --test tests/order.test.mjs   (no dependencies)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { zoneOrder, placeT, renumber, groupOf } from '../src/order.js';
+import { groupOrder, groupName, placeT, renumber, groupOf } from '../src/order.js';
 
 const it = (id, zone, t, pin = false) => ({ id, zone, t, pin });
 
 test('zone order: saved order wins, unsaved zones follow by first appearance, empty zones vanish', () => {
   const items = [it('a', 'Bedroom', 1), it('b', 'Bathroom', 2), it('c', 'Garage', 3), it('d', '', 4)];
-  assert.deepEqual(zoneOrder(['Garage', 'Gone', 'Bathroom'], items), ['Garage', 'Bathroom', 'Bedroom', 'Anywhere']);
-  assert.deepEqual(zoneOrder(undefined, items), ['Bedroom', 'Bathroom', 'Garage', 'Anywhere']);
+  assert.deepEqual(groupOrder(['Garage', 'Gone', 'Bathroom'], items), ['Garage', 'Bathroom', 'Bedroom', 'Anywhere']);
+  assert.deepEqual(groupOrder(undefined, items), ['Bedroom', 'Bathroom', 'Garage', 'Anywhere']);
 });
 test('pinned items do not create zone sections; groups are stable keys', () => {
-  assert.deepEqual(zoneOrder([], [it('a', 'Hall', 1, true), it('b', 'Car', 2)]), ['Car']);
+  assert.deepEqual(groupOrder([], [it('a', 'Hall', 1, true), it('b', 'Car', 2)]), ['Car']);
   assert.equal(groupOf(it('a', '', 1, true)), 'pin');
-  assert.equal(groupOf(it('a', '', 1)), 'z:Anywhere');
+  assert.equal(groupOf(it('a', '', 1)), 'g:Anywhere');
 });
 test('placeT: ends, middle, empty', () => {
   assert.equal(placeT(undefined, undefined).t > 0, true);
@@ -39,4 +39,19 @@ test('repeatedly inserting into the same gap never breaks order (renumbers when 
   }
   assert.ok(renumbers > 0, 'expected at least one renumber in 200 squeezes');
   assert.equal(list[0].id, 'first'); assert.equal(list.at(-1).id, 'last'); assert.equal(list.length, 202);
+});
+
+test('categories group on their own field, with their own blank name and saved order', () => {
+  const items = [
+    { id: 'a', zone: 'Bathroom', category: 'Toiletries', t: 1 }, { id: 'b', zone: 'Closet', category: 'Outerwear', t: 2 },
+    { id: 'c', zone: 'Bathroom', category: '', t: 3 }, { id: 'd', zone: 'Closet', t: 4 }, // no category field at all (older item)
+  ];
+  assert.equal(groupName(items[2], 'category'), 'Uncategorized');
+  assert.equal(groupName(items[3], 'category'), 'Uncategorized');
+  assert.equal(groupName(items[2], 'zone'), 'Bathroom');
+  assert.deepEqual(groupOrder(undefined, items, 'category'), ['Toiletries', 'Outerwear', 'Uncategorized']);
+  assert.deepEqual(groupOrder(['Outerwear', 'Toiletries'], items, 'category'), ['Outerwear', 'Toiletries', 'Uncategorized']);
+  assert.deepEqual(groupOrder(['Closet'], items, 'zone'), ['Closet', 'Bathroom']); // locations are unaffected by the category order
+  assert.equal(groupOf(items[0], 'category'), 'g:Toiletries');
+  assert.equal(groupOf({ ...items[0], pin: true }, 'category'), 'pin');
 });

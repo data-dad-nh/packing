@@ -1,15 +1,18 @@
-// Ordering rules for lists. Items sort by `t` within their group (a zone, or "Last out the door").
-// Zones follow an explicit saved order (list.zones); any zone not saved yet falls back to first appearance.
+// Ordering rules for lists. Items sort by `t` within their group (a location, a category, or "Last out the door").
+// Groups follow an explicit saved order (list.zones for locations, list.categories for categories);
+// any group not saved yet falls back to first appearance.
 export const GAP = 1000;
 const MIN_GAP = 0.05; // floats lose precision after ~12 halvings of a 1 ms gap, so renumber before that
 
-export const zoneName = (i) => i.zone || 'Anywhere';
-export const groupOf = (i) => (i.pin ? 'pin' : `z:${zoneName(i)}`);
+// Items keep their location in `zone` (older lists) and their category in `category`.
+export const BLANK = { zone: 'Anywhere', category: 'Uncategorized' };
+export const groupName = (i, mode = 'zone') => (mode === 'category' ? i.category : i.zone) || BLANK[mode];
+export const groupOf = (i, mode = 'zone') => (i.pin ? 'pin' : `g:${groupName(i, mode)}`);
 
-export const zoneOrder = (saved, items) => {
-  const present = [...new Set(items.filter((i) => !i.pin).map(zoneName))];
-  const known = (saved || []).filter((z) => present.includes(z));
-  return [...known, ...present.filter((z) => !known.includes(z))];
+export const groupOrder = (saved, items, mode = 'zone') => {
+  const present = [...new Set(items.filter((i) => !i.pin).map((i) => groupName(i, mode)))];
+  const known = (saved || []).filter((g) => present.includes(g));
+  return [...known, ...present.filter((g) => !known.includes(g))];
 };
 
 // New sort key between two neighbours, or { renumber: true } when there is no room left between them.

@@ -10,7 +10,7 @@ Shared, ADHD-friendly checklists. React + Vite, Firebase (Google sign-in + Fires
 
 ## Using it
 - Create a list, press **Copy invite link**, send it to your partner. Opening the link while signed in adds them.
-- A list opens in **pack mode**: big tap-anywhere rows, nothing that can delete or rearrange. Press **Edit list** to add, assign, ★ or delete items, drag the grip handle to reorder them (between zones too; keyboard works: Space to pick up, arrows to move, Space to drop), use the ▲▼ on a zone heading to reorder zones (with a six-second Undo), reset the list, copy the invite link or delete the list.
+- A list opens in **pack mode**: big tap-anywhere rows, nothing that can delete or rearrange. Press **Edit list** to add, assign, ★ or delete items, drag the grip handle to reorder them (between zones too; keyboard works: Space to pick up, arrows to move, Space to drop), use the ▲▼ on a group heading to reorder groups. Every item has a **Location** and a **Category**; **Group by** switches the list between the two (each keeps its own saved order, and dragging between groups changes only the field you're grouped by) (with a six-second Undo), reset the list, copy the invite link or delete the list.
 - Pack in **focus mode** (one item at a time), mark items ★ for "Last out the door", assign items, and press **Uncheck everything** to reset a list for the next trip, and **Delete list** (with a confirmation) to remove a list for everyone on it.
 
 ## Local dev

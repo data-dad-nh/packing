@@ -65,3 +65,7 @@ test('members can save the zone order on a list; non-members cannot', async () =
   await assertSucceeds(updateDoc(doc(as('jay'), 'lists/L1'), { zones: ['Bathroom', 'Garage'] }));
   await assertFails(updateDoc(doc(as('stranger'), 'lists/L1'), { zones: ['x'] }));
 });
+test('members can save the category order too', async () => {
+  await assertSucceeds(updateDoc(doc(as('jay'), 'lists/L1'), { categories: ['Toiletries', 'Outerwear'] }));
+  await assertFails(updateDoc(doc(as('stranger'), 'lists/L1'), { categories: ['x'] }));
+});
