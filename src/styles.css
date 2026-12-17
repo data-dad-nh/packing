@@ -109,3 +109,5 @@ li.editrow .txt{flex:1 1 11rem}
 .chip.meta{background:none;color:var(--muted);border:1.5px solid var(--line);font-weight:400;white-space:nowrap;max-width:10rem;overflow:hidden;text-overflow:ellipsis}
 li label.row .txt{min-width:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.settings{justify-content:flex-start}
+.seg.end{margin-left:auto}

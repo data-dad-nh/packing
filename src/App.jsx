@@ -118,6 +118,9 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const [mode, setMode] = useState(() => recall('group', (v) => v === 'category', 'zone'));
   const pickCols = (n) => { setCols(n); remember('cols', n); };
   const pickMode = (m) => { setMode(m); remember('group', m); };
+  const [hide, setHide] = useState(() => recall('hide', (v) => v === '1', '0') === '1');
+  const pickHide = (v) => { setHide(v); remember('hide', v ? '1' : '0'); };
+  const [justPacked, setJustPacked] = useState(null);
   const field = mode; // the item field the current grouping reads and writes: 'zone' or 'category'
   const orderKey = mode === 'category' ? 'categories' : 'zones';
   const sensors = useSensors(
@@ -136,6 +139,12 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       getDoc(doc(db, 'lists', list.id)).then((d) => d.exists() && onNotice(plain(e))).catch(() => onNotice(plain(e)));
     }
   ), [list.id]);
+
+  useEffect(() => {
+    if (!justPacked) return;
+    const t = setTimeout(() => setJustPacked(null), 6000);
+    return () => clearTimeout(t);
+  }, [justPacked]);
 
   useEffect(() => {
     if (!undo) return;
@@ -248,14 +257,21 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   };
   const stopEditing = () => { setEditing(false); setConfirming(false); };
+  // With packed items hidden, ticking one makes it vanish, so offer an Undo for a mis-tap.
+  const toggleDone = (i) => {
+    patch(i.id, { done: !i.done });
+    if (hide && !editing && !i.done) setJustPacked({ id: i.id, text: i.text });
+  };
+  const unpack = () => { patch(justPacked.id, { done: false }); setJustPacked(null); };
 
   const mem = list.members;
   const visible = items.filter((i) => editing || !mine || i.assignee === 'either' || i.assignee === user.uid);
   const done = visible.filter((i) => i.done).length;
-  const groups = groupOrder(list[orderKey], visible, mode);
-  const inGroup = (g) => visible.filter((i) => !i.pin && groupName(i, mode) === g);
+  const shown = hide && !editing ? visible.filter((i) => !i.done) : visible; // packed items can be hidden in view mode only
+  const groups = groupOrder(list[orderKey], shown, mode);
+  const inGroup = (g) => shown.filter((i) => !i.pin && groupName(i, mode) === g);
   const names = (f) => [...new Set(items.map((i) => i[f]).filter(Boolean))];
-  const ordered = [...groups.flatMap(inGroup), ...visible.filter((i) => i.pin)];
+  const ordered = [...groups.flatMap(inGroup), ...shown.filter((i) => i.pin)];
   const todo = ordered.filter((i) => !i.done);
 
   if (focus) return <Focus todo={todo} mem={mem} names={list.names} mode={mode} onDone={(i) => patch(i.id, { done: true })} exit={() => setFocus(false)} />;
@@ -266,7 +282,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     return (
       <li key={i.id} className={i.done ? 'done' : ''}>
         <label className="row">
-          <input type="checkbox" checked={i.done} onChange={() => patch(i.id, { done: !i.done })} aria-label={`Packed: ${i.text}`} />
+          <input type="checkbox" checked={i.done} onChange={() => toggleDone(i)} aria-label={`Packed: ${i.text}`} />
           <span className="txt">{i.text}</span>
           {(tags.length > 0 || k >= 0) && (
             <span className="chips">
@@ -310,7 +326,15 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
             ))}
           </div>
           {!editing && (
-            <div className="seg" role="group" aria-label="Columns">
+            <div className="seg" role="group" aria-label="Packed items">
+              <span aria-hidden="true">Packed items</span>
+              {[[false, 'Show'], [true, 'Hide']].map(([v, label]) => (
+                <button key={label} className={hide === v ? 'on' : ''} aria-pressed={hide === v} aria-label={`${label} packed items`} onClick={() => pickHide(v)}>{label}</button>
+              ))}
+            </div>
+          )}
+          {!editing && (
+            <div className="seg end" role="group" aria-label="Columns">
               <span aria-hidden="true">Columns</span>
               {[1, 2, 3].map((n) => (
                 <button key={n} className={cols === n ? 'on' : ''} aria-pressed={cols === n} aria-label={`${n} column${n > 1 ? 's' : ''}`} onClick={() => pickCols(n)}>{n}</button>
@@ -348,6 +372,10 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       {!items.length && (editing
         ? <p className="empty">Nothing here yet. Add items in the order you’d walk through the house.</p>
         : <p className="empty">Nothing on this list yet. <button onClick={() => setEditing(true)}>Add items</button></p>)}
+
+      {!editing && hide && visible.length > 0 && shown.length === 0 && (
+        <p className="empty">Everything is packed. <button onClick={() => pickHide(false)}>Show packed items</button></p>
+      )}
 
       {editing ? (
         <DndContext sensors={sensors} collisionDetection={collide} accessibility={{ announcements, screenReaderInstructions: { draggable: 'To pick up an item, press space. Use the arrow keys to move it, space to drop it, escape to cancel.' } }}
@@ -391,15 +419,21 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
               <ul>{inGroup(g).map(packRow)}</ul>
             </section>
           ))}
-          {visible.some((i) => i.pin) && (
+          {shown.some((i) => i.pin) && (
             <section className="last">
               <h3>Last out the door</h3>
-              <ul>{visible.filter((i) => i.pin).map(packRow)}</ul>
+              <ul>{shown.filter((i) => i.pin).map(packRow)}</ul>
             </section>
           )}
         </div>
       )}
 
+      {justPacked && !undo && (
+        <div className="toast" role="status">
+          <span>Packed “{justPacked.text}”.</span>
+          <button onClick={unpack}>Undo</button>
+        </div>
+      )}
       {undo && (
         <div className="toast" role="status">
           <span>Deleted “{undo.data.text}”.</span>
