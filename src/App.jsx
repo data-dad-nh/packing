@@ -146,7 +146,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   // View options popover: focus moves in on open; Escape or a click elsewhere closes it.
   useEffect(() => {
     if (!viewOpen) return;
-    viewPanel.current?.querySelector('button')?.focus();
+    (viewPanel.current?.querySelector('[role=radio][aria-checked=true]') || viewPanel.current?.querySelector('button'))?.focus();
     const onDown = (e) => { if (!viewPanel.current?.contains(e.target) && !viewBtn.current?.contains(e.target)) setViewOpen(false); };
     const onKey = (e) => { if (e.key === 'Escape') { setViewOpen(false); viewBtn.current?.focus(); } };
     document.addEventListener('pointerdown', onDown);
@@ -341,32 +341,14 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
             </button>
             {viewOpen && (
               <div id="view-options" ref={viewPanel} className="popover" role="group" aria-label="View options">
-                <div className="opt" role="group" aria-label="Group by">
-                  <span className="optlabel" aria-hidden="true">Group by</span>
-                  <div className="optbtns">
-                    {[['zone', 'Location'], ['category', 'Category']].map(([m, label]) => (
-                      <button key={m} className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => pickMode(m)}>{label}</button>
-                    ))}
-                  </div>
-                </div>
+                <Choice label="Group by" value={mode} onChange={pickMode} options={[['zone', 'Location'], ['category', 'Category']]} />
                 {!editing && (
                   <>
-                    <div className="opt" role="group" aria-label="Packed items">
-                      <span className="optlabel" aria-hidden="true">Packed items</span>
-                      <div className="optbtns">
-                        {[[false, 'Show'], [true, 'Hide']].map(([v, label]) => (
-                          <button key={label} className={hide === v ? 'on' : ''} aria-pressed={hide === v} aria-label={`${label} packed items`} onClick={() => pickHide(v)}>{label}</button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="opt" role="group" aria-label="Columns">
-                      <span className="optlabel" aria-hidden="true">Columns</span>
-                      <div className="optbtns">
-                        {[1, 2, 3].map((n) => (
-                          <button key={n} className={cols === n ? 'on' : ''} aria-pressed={cols === n} aria-label={`${n} column${n > 1 ? 's' : ''}`} onClick={() => pickCols(n)}>{n}</button>
-                        ))}
-                      </div>
-                    </div>
+                    <Choice label="Columns" value={cols} onChange={pickCols} options={[[1, '1', '1 column'], [2, '2', '2 columns'], [3, '3', '3 columns']]} />
+                    <button className="switch" role="switch" aria-checked={hide} onClick={() => pickHide(!hide)}>
+                      <span className="track" aria-hidden="true"><span className="thumb" /></span>
+                      Hide packed items
+                    </button>
                   </>
                 )}
                 <p className="note">Saved on this device for all your lists.</p>
@@ -481,6 +463,30 @@ const collide = (args) => {
   const rows = pointerWithin(args).filter((c) => args.droppableContainers.find((d) => d.id === c.id)?.data.current?.type === 'item');
   return rows.length ? rows : closestCenter(args);
 };
+
+// A choice between named options: radio-group behaviour (arrow keys move and select, one tab stop).
+function Choice({ label, value, options, onChange }) {
+  const onKey = (e) => {
+    const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const group = e.currentTarget.parentElement;
+    const i = options.findIndex(([v]) => v === value);
+    onChange(options[(i + step + options.length) % options.length][0]);
+    requestAnimationFrame(() => group.querySelector('[aria-checked=true]')?.focus());
+  };
+  return (
+    <div className="opt">
+      <span className="optlabel" aria-hidden="true">{label}</span>
+      <div className="optbtns" role="radiogroup" aria-label={label}>
+        {options.map(([v, text, name]) => (
+          <button key={String(v)} role="radio" aria-checked={value === v} aria-label={name} tabIndex={value === v ? 0 : -1}
+            className={value === v ? 'on' : ''} onClick={() => onChange(v)} onKeyDown={onKey}>{text}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const MetaChip = ({ kind, value }) => (
   <span className="chip meta" title={`${kind}: ${value}`}><span className="sr">{kind}: </span>{value}</span>
