@@ -111,3 +111,14 @@ li label.row .txt{min-width:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .settings{justify-content:flex-start}
 .seg.end{margin-left:auto}
+.actions{position:relative}
+.viewwrap{position:relative;margin-left:auto}
+.viewbtn{display:inline-flex;align-items:center;gap:.5rem}
+.popover{position:absolute;right:0;top:calc(100% + .5rem);z-index:5;width:min(21rem,90vw);background:var(--card);border:2px solid var(--ink);border-radius:10px;padding:1rem 1.1rem;display:grid;gap:1rem}
+.opt{display:grid;gap:.4rem}
+.optlabel{font-weight:700}
+.optbtns{display:flex;flex-wrap:wrap;gap:.4rem}
+.optbtns button{min-width:2.6rem}
+.popover .note{margin:0;color:var(--muted);font-size:var(--t-sm)}
+.count button.quiet{padding:0 .5rem;font-size:inherit;font-weight:400}
+@media (max-width:760px){.viewwrap{position:static;margin-left:0}.popover{left:0;right:0;width:auto}}

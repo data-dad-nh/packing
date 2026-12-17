@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot,
@@ -121,6 +121,9 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const [hide, setHide] = useState(() => recall('hide', (v) => v === '1', '0') === '1');
   const pickHide = (v) => { setHide(v); remember('hide', v ? '1' : '0'); };
   const [justPacked, setJustPacked] = useState(null);
+  const [viewOpen, setViewOpen] = useState(false);
+  const viewBtn = useRef(null);
+  const viewPanel = useRef(null);
   const field = mode; // the item field the current grouping reads and writes: 'zone' or 'category'
   const orderKey = mode === 'category' ? 'categories' : 'zones';
   const sensors = useSensors(
@@ -139,6 +142,17 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       getDoc(doc(db, 'lists', list.id)).then((d) => d.exists() && onNotice(plain(e))).catch(() => onNotice(plain(e)));
     }
   ), [list.id]);
+
+  // View options popover: focus moves in on open; Escape or a click elsewhere closes it.
+  useEffect(() => {
+    if (!viewOpen) return;
+    viewPanel.current?.querySelector('button')?.focus();
+    const onDown = (e) => { if (!viewPanel.current?.contains(e.target) && !viewBtn.current?.contains(e.target)) setViewOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') { setViewOpen(false); viewBtn.current?.focus(); } };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [viewOpen]);
 
   useEffect(() => {
     if (!justPacked) return;
@@ -301,7 +315,10 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
         <h2>{list.name}</h2>
         <p className="who">{mem.map((u, k) => <span key={u} className={`chip p${k}`}>{list.names?.[u] || 'Member'}</span>)}</p>
         <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemax={visible.length}><i style={{ width: visible.length ? `${(done / visible.length) * 100}%` : 0 }} /></div>
-        <p className="count">{done} of {visible.length} packed</p>
+        <p className="count">
+          {done} of {visible.length} packed
+          {hide && !editing && done > 0 && <button className="quiet" onClick={() => pickHide(false)}>Show {done} hidden item{done === 1 ? '' : 's'}</button>}
+        </p>
         <div className="actions">
           {editing ? (
             <>
@@ -312,35 +329,50 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
             </>
           ) : (
             <>
-              <button className="big" onClick={() => setFocus(true)} disabled={!todo.length}>Start focus mode</button>
+              <button className="big" onClick={() => { setViewOpen(false); setFocus(true); }} disabled={!todo.length}>Start focus mode</button>
               <button className={mine ? 'on' : ''} onClick={() => setMine(!mine)} aria-pressed={mine}>Just my items</button>
               <button onClick={() => setEditing(true)}>Edit list</button>
             </>
           )}
-        </div>
-        <div className="settings">
-          <div className="seg" role="group" aria-label="Group by">
-            <span aria-hidden="true">Group by</span>
-            {[['zone', 'Location'], ['category', 'Category']].map(([m, label]) => (
-              <button key={m} className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => pickMode(m)}>{label}</button>
-            ))}
+          <div className="viewwrap">
+            <button ref={viewBtn} className="viewbtn" aria-expanded={viewOpen} aria-controls="view-options" onClick={() => setViewOpen(!viewOpen)}>
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor" stroke="currentColor" strokeWidth="1.6"><path d="M2 4h12M2 8h12M2 12h12" fill="none" /><circle cx="5" cy="4" r="1.9" stroke="none" /><circle cx="11" cy="8" r="1.9" stroke="none" /><circle cx="7" cy="12" r="1.9" stroke="none" /></svg>
+              View options
+            </button>
+            {viewOpen && (
+              <div id="view-options" ref={viewPanel} className="popover" role="group" aria-label="View options">
+                <div className="opt" role="group" aria-label="Group by">
+                  <span className="optlabel" aria-hidden="true">Group by</span>
+                  <div className="optbtns">
+                    {[['zone', 'Location'], ['category', 'Category']].map(([m, label]) => (
+                      <button key={m} className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => pickMode(m)}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+                {!editing && (
+                  <>
+                    <div className="opt" role="group" aria-label="Packed items">
+                      <span className="optlabel" aria-hidden="true">Packed items</span>
+                      <div className="optbtns">
+                        {[[false, 'Show'], [true, 'Hide']].map(([v, label]) => (
+                          <button key={label} className={hide === v ? 'on' : ''} aria-pressed={hide === v} aria-label={`${label} packed items`} onClick={() => pickHide(v)}>{label}</button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="opt" role="group" aria-label="Columns">
+                      <span className="optlabel" aria-hidden="true">Columns</span>
+                      <div className="optbtns">
+                        {[1, 2, 3].map((n) => (
+                          <button key={n} className={cols === n ? 'on' : ''} aria-pressed={cols === n} aria-label={`${n} column${n > 1 ? 's' : ''}`} onClick={() => pickCols(n)}>{n}</button>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
+                <p className="note">Saved on this device for all your lists.</p>
+              </div>
+            )}
           </div>
-          {!editing && (
-            <div className="seg" role="group" aria-label="Packed items">
-              <span aria-hidden="true">Packed items</span>
-              {[[false, 'Show'], [true, 'Hide']].map(([v, label]) => (
-                <button key={label} className={hide === v ? 'on' : ''} aria-pressed={hide === v} aria-label={`${label} packed items`} onClick={() => pickHide(v)}>{label}</button>
-              ))}
-            </div>
-          )}
-          {!editing && (
-            <div className="seg end" role="group" aria-label="Columns">
-              <span aria-hidden="true">Columns</span>
-              {[1, 2, 3].map((n) => (
-                <button key={n} className={cols === n ? 'on' : ''} aria-pressed={cols === n} aria-label={`${n} column${n > 1 ? 's' : ''}`} onClick={() => pickCols(n)}>{n}</button>
-              ))}
-            </div>
-          )}
         </div>
       </header>
 
