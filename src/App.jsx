@@ -103,7 +103,6 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const [text, setText] = useState('');
   const [zone, setZone] = useState('');
   const [category, setCategory] = useState('');
-  const [mine, setMine] = useState(false);
   const [focus, setFocus] = useState(false);
   const [editing, setEditing] = useState(!!startEditing);
   const [copied, setCopied] = useState(false);
@@ -120,6 +119,8 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const pickMode = (m) => { setMode(m); remember('group', m); };
   const [hide, setHide] = useState(() => recall('hide', (v) => v === '1', '0') === '1');
   const pickHide = (v) => { setHide(v); remember('hide', v ? '1' : '0'); };
+  const [mine, setMine] = useState(() => recall('mine', (v) => v === '1', '0') === '1');
+  const pickMine = (v) => { setMine(v); remember('mine', v ? '1' : '0'); };
   const [justPacked, setJustPacked] = useState(null);
   const [viewOpen, setViewOpen] = useState(false);
   const viewBtn = useRef(null);
@@ -318,6 +319,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
         <p className="count">
           {done} of {visible.length} packed
           {hide && !editing && done > 0 && <button className="quiet" onClick={() => pickHide(false)}>Show {done} hidden item{done === 1 ? '' : 's'}</button>}
+          {mine && !editing && <button className="quiet" onClick={() => pickMine(false)}>Show everyone’s items</button>}
         </p>
         <div className="actions">
           {editing ? (
@@ -330,7 +332,6 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
           ) : (
             <>
               <button className="big" onClick={() => { setViewOpen(false); setFocus(true); }} disabled={!todo.length}>Start focus mode</button>
-              <button className={mine ? 'on' : ''} onClick={() => setMine(!mine)} aria-pressed={mine}>Just my items</button>
               <button onClick={() => setEditing(true)}>Edit list</button>
             </>
           )}
@@ -345,10 +346,16 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
                 {!editing && (
                   <>
                     <Choice label="Columns" value={cols} onChange={pickCols} options={[[1, '1', '1 column'], [2, '2', '2 columns'], [3, '3', '3 columns']]} />
-                    <button className="switch" role="switch" aria-checked={hide} onClick={() => pickHide(!hide)}>
-                      <span className="track" aria-hidden="true"><span className="thumb" /></span>
-                      Hide packed items
-                    </button>
+                    <div className="switches">
+                      <button className="switch" role="switch" aria-checked={mine} onClick={() => pickMine(!mine)}>
+                        <span className="track" aria-hidden="true"><span className="thumb" /></span>
+                        Just my items
+                      </button>
+                      <button className="switch" role="switch" aria-checked={hide} onClick={() => pickHide(!hide)}>
+                        <span className="track" aria-hidden="true"><span className="thumb" /></span>
+                        Hide packed items
+                      </button>
+                    </div>
                   </>
                 )}
                 <p className="note">Saved on this device for all your lists.</p>
