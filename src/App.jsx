@@ -122,6 +122,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const [mine, setMine] = useState(() => recall('mine', (v) => v === '1', '0') === '1');
   const pickMine = (v) => { setMine(v); remember('mine', v ? '1' : '0'); };
   const [justPacked, setJustPacked] = useState(null);
+  const [resetUndo, setResetUndo] = useState(null);
   const [viewOpen, setViewOpen] = useState(false);
   const viewBtn = useRef(null);
   const viewPanel = useRef(null);
@@ -154,6 +155,12 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
   }, [viewOpen]);
+
+  useEffect(() => {
+    if (!resetUndo) return;
+    const t = setTimeout(() => setResetUndo(null), 6000);
+    return () => clearTimeout(t);
+  }, [resetUndo]);
 
   useEffect(() => {
     if (!justPacked) return;
@@ -243,7 +250,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       .catch((e) => onNotice(plain(e)));
   };
   const removeItem = async (i) => {
-    try { await deleteDoc(ref(i.id)); const { id, ...data } = i; setUndo({ id, data }); }
+    try { await deleteDoc(ref(i.id)); const { id, ...data } = i; setResetUndo(null); setUndo({ id, data }); }
     catch (e) { onNotice(plain(e)); }
   };
   const restore = () => { setDoc(ref(undo.id), undo.data).catch((e) => onNotice(plain(e))); setUndo(null); };
@@ -256,7 +263,18 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     }
   };
   const resetRun = async () => {
-    try { await inBatches(items.filter((i) => i.done).map((i) => ref(i.id)), (b, r) => b.update(r, { done: false })); }
+    const ids = items.filter((i) => i.done).map((i) => i.id);
+    if (!ids.length) return;
+    try {
+      await inBatches(ids.map((id) => ref(id)), (b, r) => b.update(r, { done: false }));
+      setUndo(null);
+      setResetUndo({ ids });
+    } catch (e) { onNotice(plain(e)); }
+  };
+  const restoreReset = async () => {
+    const live = resetUndo.ids.filter((id) => items.some((i) => i.id === id)); // skip anything deleted since
+    setResetUndo(null);
+    try { await inBatches(live.map((id) => ref(id)), (b, r) => b.update(r, { done: true })); }
     catch (e) { onNotice(plain(e)); }
   };
   const removeList = async () => {
@@ -449,7 +467,13 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
         </div>
       )}
 
-      {justPacked && !undo && (
+      {resetUndo && !undo && (
+        <div className="toast" role="status">
+          <span>Unchecked {resetUndo.ids.length} item{resetUndo.ids.length === 1 ? '' : 's'}.</span>
+          <button onClick={restoreReset}>Undo</button>
+        </div>
+      )}
+      {justPacked && !undo && !resetUndo && (
         <div className="toast" role="status">
           <span>Packed “{justPacked.text}”.</span>
           <button onClick={unpack}>Undo</button>
