@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot,
@@ -123,9 +123,6 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const pickMine = (v) => { setMine(v); remember('mine', v ? '1' : '0'); };
   const [justPacked, setJustPacked] = useState(null);
   const [resetUndo, setResetUndo] = useState(null);
-  const [viewOpen, setViewOpen] = useState(false);
-  const viewBtn = useRef(null);
-  const viewPanel = useRef(null);
   const field = mode; // the item field the current grouping reads and writes: 'zone' or 'category'
   const orderKey = mode === 'category' ? 'categories' : 'zones';
   const sensors = useSensors(
@@ -144,17 +141,6 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       getDoc(doc(db, 'lists', list.id)).then((d) => d.exists() && onNotice(plain(e))).catch(() => onNotice(plain(e)));
     }
   ), [list.id]);
-
-  // View options popover: focus moves in on open; Escape or a click elsewhere closes it.
-  useEffect(() => {
-    if (!viewOpen) return;
-    (viewPanel.current?.querySelector('[role=radio][aria-checked=true]') || viewPanel.current?.querySelector('button'))?.focus();
-    const onDown = (e) => { if (!viewPanel.current?.contains(e.target) && !viewBtn.current?.contains(e.target)) setViewOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') { setViewOpen(false); viewBtn.current?.focus(); } };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [viewOpen]);
 
   useEffect(() => {
     if (!resetUndo) return;
@@ -341,44 +327,49 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
         </p>
         <div className="actions">
           {editing ? (
-            <>
-              <button className="big" onClick={stopEditing}>Done editing</button>
-              <button onClick={resetRun}>Uncheck everything</button>
-              <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
-              <button className="quiet warn" onClick={() => setConfirming(true)}>Delete list</button>
-            </>
+            <button className="big" onClick={stopEditing}>Done editing</button>
           ) : (
             <>
-              <button className="big" onClick={() => { setViewOpen(false); setFocus(true); }} disabled={!todo.length}>Start focus mode</button>
+              <button className="big" onClick={() => setFocus(true)} disabled={!todo.length}>Start focus mode</button>
               <button onClick={() => setEditing(true)}>Edit list</button>
             </>
           )}
-          <div className="viewwrap">
-            <button ref={viewBtn} className="viewbtn" aria-expanded={viewOpen} aria-controls="view-options" onClick={() => setViewOpen(!viewOpen)}>
-              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor" stroke="currentColor" strokeWidth="1.6"><path d="M2 4h12M2 8h12M2 12h12" fill="none" /><circle cx="5" cy="4" r="1.9" stroke="none" /><circle cx="11" cy="8" r="1.9" stroke="none" /><circle cx="7" cy="12" r="1.9" stroke="none" /></svg>
-              View options
-            </button>
-            {viewOpen && (
-              <div id="view-options" ref={viewPanel} className="popover" role="group" aria-label="View options">
-                <Choice label="Group by" value={mode} onChange={pickMode} options={[['zone', 'Location'], ['category', 'Category']]} />
-                {!editing && (
-                  <>
-                    <Choice label="Columns" value={cols} onChange={pickCols} options={[[1, '1', '1 column'], [2, '2', '2 columns'], [3, '3', '3 columns']]} />
-                    <div className="switches">
-                      <button className="switch" role="switch" aria-checked={mine} onClick={() => pickMine(!mine)}>
-                        <span className="track" aria-hidden="true"><span className="thumb" /></span>
-                        Just my items
-                      </button>
-                      <button className="switch" role="switch" aria-checked={hide} onClick={() => pickHide(!hide)}>
-                        <span className="track" aria-hidden="true"><span className="thumb" /></span>
-                        Hide packed items
-                      </button>
-                    </div>
-                  </>
+          <div className="menus">
+            {editing && (
+              <Menu label="List actions" size="small" icon={<Dots />}>
+                {(close) => (
+                  <div className="menulist">
+                    <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
+                    <button onClick={() => { close(); resetRun(); }}>Uncheck everything</button>
+                    <hr />
+                    <button className="warn" onClick={() => { close(); setConfirming(true); }}>Delete list</button>
+                  </div>
                 )}
-                <p className="note">Saved on this device for all your lists.</p>
-              </div>
+              </Menu>
             )}
+            <Menu label="View options" icon={<Sliders />}>
+              {() => (
+                <>
+                  <Choice label="Group by" value={mode} onChange={pickMode} options={[['zone', 'Location'], ['category', 'Category']]} />
+                  {!editing && (
+                    <>
+                      <Choice label="Columns" value={cols} onChange={pickCols} options={[[1, '1', '1 column'], [2, '2', '2 columns'], [3, '3', '3 columns']]} />
+                      <div className="switches">
+                        <button className="switch" role="switch" aria-checked={mine} onClick={() => pickMine(!mine)}>
+                          <span className="track" aria-hidden="true"><span className="thumb" /></span>
+                          Just my items
+                        </button>
+                        <button className="switch" role="switch" aria-checked={hide} onClick={() => pickHide(!hide)}>
+                          <span className="track" aria-hidden="true"><span className="thumb" /></span>
+                          Hide packed items
+                        </button>
+                      </div>
+                    </>
+                  )}
+                  <p className="note">Saved on this device for all your lists.</p>
+                </>
+              )}
+            </Menu>
           </div>
         </div>
       </header>
@@ -396,8 +387,14 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       {editing && (
         <form className="add" onSubmit={add}>
           <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" placeholder="Add an item" aria-label="Item" />
-          <input value={zone} onChange={(e) => setZone(e.target.value)} list="locs" autoComplete="off" placeholder="Location (bathroom, car…)" aria-label="Location" />
-          <input value={category} onChange={(e) => setCategory(e.target.value)} list="cats" autoComplete="off" placeholder="Category (toiletries, outerwear…)" aria-label="Category" />
+          <span className="tipwrap">
+            <input value={zone} onChange={(e) => setZone(e.target.value)} list="locs" autoComplete="off" placeholder="Location" aria-label="Location" aria-describedby="tip-loc" />
+            <span id="tip-loc" role="tooltip" className="tip">Where it is, like bathroom, car or garage.</span>
+          </span>
+          <span className="tipwrap">
+            <input value={category} onChange={(e) => setCategory(e.target.value)} list="cats" autoComplete="off" placeholder="Category" aria-label="Category" aria-describedby="tip-cat" />
+            <span id="tip-cat" role="tooltip" className="tip">What kind of thing it is, like toiletries, outerwear or electronics.</span>
+          </span>
           <button>Add item</button>
         </form>
       )}
@@ -494,6 +491,36 @@ const collide = (args) => {
   const rows = pointerWithin(args).filter((c) => args.droppableContainers.find((d) => d.id === c.id)?.data.current?.type === 'item');
   return rows.length ? rows : closestCenter(args);
 };
+
+const Sliders = () => (
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor" stroke="currentColor" strokeWidth="1.6"><path d="M2 4h12M2 8h12M2 12h12" fill="none" /><circle cx="5" cy="4" r="1.9" stroke="none" /><circle cx="11" cy="8" r="1.9" stroke="none" /><circle cx="7" cy="12" r="1.9" stroke="none" /></svg>
+);
+const Dots = () => (
+  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="currentColor"><circle cx="3" cy="8" r="1.7" /><circle cx="8" cy="8" r="1.7" /><circle cx="13" cy="8" r="1.7" /></svg>
+);
+
+// A button that opens a small panel: focus moves in on open; Escape or a click elsewhere closes it.
+function Menu({ label, icon, size, children }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef(null);
+  const panel = useRef(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    (panel.current?.querySelector('[role=radio][aria-checked=true]') || panel.current?.querySelector('button'))?.focus();
+    const onDown = (e) => { if (!panel.current?.contains(e.target) && !btn.current?.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); btn.current?.focus(); } };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  return (
+    <div className="viewwrap">
+      <button ref={btn} className="viewbtn" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{icon}{label}</button>
+      {open && <div id={id} ref={panel} className={`popover${size ? ` ${size}` : ''}`} role="group" aria-label={label}>{children(() => setOpen(false))}</div>}
+    </div>
+  );
+}
 
 // A choice between named options: radio-group behaviour (arrow keys move and select, one tab stop).
 function Choice({ label, value, options, onChange }) {
