@@ -123,6 +123,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const pickMine = (v) => { setMine(v); remember('mine', v ? '1' : '0'); };
   const [justPacked, setJustPacked] = useState(null);
   const [resetUndo, setResetUndo] = useState(null);
+  const [splitUndo, setSplitUndo] = useState(null);
   const field = mode; // the item field the current grouping reads and writes: 'zone' or 'category'
   const orderKey = mode === 'category' ? 'categories' : 'zones';
   const sensors = useSensors(
@@ -141,6 +142,12 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       getDoc(doc(db, 'lists', list.id)).then((d) => d.exists() && onNotice(plain(e))).catch(() => onNotice(plain(e)));
     }
   ), [list.id]);
+
+  useEffect(() => {
+    if (!splitUndo) return;
+    const t = setTimeout(() => setSplitUndo(null), 6000);
+    return () => clearTimeout(t);
+  }, [splitUndo]);
 
   useEffect(() => {
     if (!resetUndo) return;
@@ -236,7 +243,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       .catch((e) => onNotice(plain(e)));
   };
   const removeItem = async (i) => {
-    try { await deleteDoc(ref(i.id)); const { id, ...data } = i; setResetUndo(null); setUndo({ id, data }); }
+    try { await deleteDoc(ref(i.id)); const { id, ...data } = i; setResetUndo(null); setSplitUndo(null); setUndo({ id, data }); }
     catch (e) { onNotice(plain(e)); }
   };
   const restore = () => { setDoc(ref(undo.id), undo.data).catch((e) => onNotice(plain(e))); setUndo(null); };
@@ -254,6 +261,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     try {
       await inBatches(ids.map((id) => ref(id)), (b, r) => b.update(r, { done: false }));
       setUndo(null);
+      setSplitUndo(null);
       setResetUndo({ ids });
     } catch (e) { onNotice(plain(e)); }
   };
@@ -262,6 +270,47 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     setResetUndo(null);
     try { await inBatches(live.map((id) => ref(id)), (b, r) => b.update(r, { done: true })); }
     catch (e) { onNotice(plain(e)); }
+  };
+  // "One for each person": the item stays with you, and a copy is added right after it for everyone else.
+  const everyone = async (x) => {
+    const norm = (v) => (v || '').trim().toLowerCase();
+    const needs = mem.filter((u) => u !== user.uid && !items.some((i) => i.id !== x.id && i.assignee === u && norm(i.text) === norm(x.text) && (i.zone || '') === (x.zone || '') && (i.category || '') === (x.category || '')));
+    setUndo(null); setResetUndo(null);
+    if (!needs.length) { setSplitUndo({ text: `Everyone already has “${x.text}”.` }); return; }
+    try {
+      const group = items.filter((i) => groupOf(i, mode) === groupOf(x, mode));
+      const idx = group.findIndex((i) => i.id === x.id);
+      const next = group[idx + 1];
+      let prev = x, ts = [], crowded = false;
+      for (let j = 0; j < needs.length; j += 1) {
+        const r = placeT(prev, next);
+        if (r.renumber) { crowded = true; break; }
+        ts.push(r.t); prev = { t: r.t };
+      }
+      if (crowded) {
+        const slots = needs.map((u, j) => ({ id: `new${j}` }));
+        const all = renumber([...group.slice(0, idx + 1), ...slots, ...group.slice(idx + 1)]);
+        await inBatches(group.map((i) => ref(i.id)), (b, r) => b.update(r, { t: all[r.id] }));
+        ts = slots.map((sl) => all[sl.id]);
+      }
+      const created = [];
+      for (let j = 0; j < needs.length; j += 1) {
+        const d = await addDoc(collection(db, 'lists', list.id, 'items'), {
+          text: x.text, zone: x.zone || '', category: x.category || '', assignee: needs[j], done: false, pin: !!x.pin, t: ts[j],
+        });
+        created.push(d.id);
+      }
+      await updateDoc(ref(x.id), { assignee: user.uid });
+      setSplitUndo({ text: `Added one “${x.text}” for each person.`, id: x.id, prev: x.assignee, created });
+    } catch (e) { onNotice(plain(e)); }
+  };
+  const undoSplit = async () => {
+    const u = splitUndo;
+    setSplitUndo(null);
+    try {
+      await Promise.all(u.created.map((id) => deleteDoc(ref(id))));
+      if (items.some((i) => i.id === u.id)) await updateDoc(ref(u.id), { assignee: u.prev });
+    } catch (e) { onNotice(plain(e)); }
   };
   const removeList = async () => {
     setBusy(true);
@@ -429,7 +478,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
                   </span>
                 </h3>
                 <SortableContext items={rows.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-                  <ul>{rows.map((i) => <EditRow key={i.id} i={i} group={group} mem={mem} names={list.names} patch={patch} setAttr={setAttr} removeItem={removeItem} />)}</ul>
+                  <ul>{rows.map((i) => <EditRow key={i.id} i={i} group={group} mem={mem} names={list.names} patch={patch} setAttr={setAttr} removeItem={removeItem} onEveryone={everyone} />)}</ul>
                 </SortableContext>
               </DropSection>
             );
@@ -439,7 +488,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
               <h3><span>Last out the door</span></h3>
               <SortableContext items={visible.filter((i) => i.pin).map((i) => i.id)} strategy={verticalListSortingStrategy}>
                 <ul>
-                  {visible.filter((i) => i.pin).map((i) => <EditRow key={i.id} i={i} group="pin" mem={mem} names={list.names} patch={patch} setAttr={setAttr} removeItem={removeItem} />)}
+                  {visible.filter((i) => i.pin).map((i) => <EditRow key={i.id} i={i} group="pin" mem={mem} names={list.names} patch={patch} setAttr={setAttr} removeItem={removeItem} onEveryone={everyone} />)}
                   {!visible.some((i) => i.pin) && <li className="hint">Drop here to pin it last.</li>}
                 </ul>
               </SortableContext>
@@ -470,7 +519,13 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
           <button onClick={restoreReset}>Undo</button>
         </div>
       )}
-      {justPacked && !undo && !resetUndo && (
+      {splitUndo && !undo && !resetUndo && (
+        <div className="toast" role="status">
+          <span>{splitUndo.text}</span>
+          {splitUndo.created && <button onClick={undoSplit}>Undo</button>}
+        </div>
+      )}
+      {justPacked && !undo && !resetUndo && !splitUndo && (
         <div className="toast" role="status">
           <span>Packed “{justPacked.text}”.</span>
           <button onClick={unpack}>Undo</button>
@@ -559,7 +614,7 @@ function DropSection({ group, className, children }) {
   return <section ref={setNodeRef} className={`${className}${isOver ? ' drop-target' : ''}`}>{children}</section>;
 }
 
-function EditRow({ i, group, mem, names, patch, setAttr, removeItem }) {
+function EditRow({ i, group, mem, names, patch, setAttr, removeItem, onEveryone }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } = useSortable({ id: i.id, data: { type: 'item', group } });
   const cls = ['editrow', i.done && 'done', isDragging && 'dragging', isOver && !isDragging && 'drop-target'].filter(Boolean).join(' ');
   const attr = (f, label, listId) => (
@@ -575,10 +630,11 @@ function EditRow({ i, group, mem, names, patch, setAttr, removeItem }) {
       <span className="txt">{i.text}</span>
       {attr('zone', 'Location', 'locs')}
       {attr('category', 'Category', 'cats')}
-      <select value={i.assignee} onChange={(e) => patch(i.id, { assignee: e.target.value })} aria-label={`Who packs ${i.text}`}
+      <select value={i.assignee} onChange={(e) => (e.target.value === '__everyone' ? onEveryone(i) : patch(i.id, { assignee: e.target.value }))} aria-label={`Who packs ${i.text}`}
         className={i.assignee === 'either' ? '' : `p${mem.indexOf(i.assignee)}`}>
         <option value="either">Either</option>
         {mem.map((u) => <option key={u} value={u}>{names?.[u] || 'Member'}</option>)}
+        {mem.length > 1 && <option value="__everyone">One for each person</option>}
       </select>
       <button className={`icon ${i.pin ? 'pinned' : ''}`} onClick={() => patch(i.id, { pin: !i.pin })} aria-pressed={i.pin} aria-label={`Last out the door: ${i.text}`} title="Last out the door">★</button>
       <button className="icon" onClick={() => removeItem(i)} title="Delete item" aria-label={`Delete ${i.text}`}>✕</button>

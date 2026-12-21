@@ -140,3 +140,4 @@ li label.row .txt{min-width:0}
 .menulist .warn{color:var(--danger)}
 .menulist .warn:hover:not(:disabled){background:#FBE9E4;color:var(--danger)}
 @media (max-width:760px){.menus{margin-left:0}}
+li.editrow select{width:7.6rem;flex:none}
