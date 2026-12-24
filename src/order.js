@@ -35,3 +35,32 @@ export const metaTags = (i, mode = 'zone') => {
   if (i.pin) return [...loc, ...cat];
   return mode === 'category' ? loc : cat;
 };
+
+// Split groups (given as heights, in reading order) into n columns, in order, minimising the tallest column.
+// Returns arrays of indices, e.g. [[0, 1], [2]]. Plain layout maths: no CSS multi-column (Safari renders it unreliably).
+export const splitColumns = (heights, n) => {
+  const g = heights.length;
+  n = Math.max(1, Math.min(n, g));
+  if (n === 1) return [heights.map((_, i) => i)];
+  const pre = [0];
+  heights.forEach((h) => pre.push(pre[pre.length - 1] + h));
+  const best = Array.from({ length: n + 1 }, () => Array(g + 1).fill(Infinity));
+  const cut = Array.from({ length: n + 1 }, () => Array(g + 1).fill(0));
+  best[0][0] = 0;
+  for (let k = 1; k <= n; k += 1) {
+    for (let j = k; j <= g; j += 1) {
+      for (let i = k - 1; i < j; i += 1) {
+        const v = Math.max(best[k - 1][i], pre[j] - pre[i]);
+        if (v <= best[k][j]) { best[k][j] = v; cut[k][j] = i; } // ties: fill earlier columns first
+      }
+    }
+  }
+  const cols = [];
+  let j = g;
+  for (let k = n; k >= 1; k -= 1) {
+    const i = cut[k][j];
+    cols.unshift(Array.from({ length: j - i }, (_, x) => i + x));
+    j = i;
+  }
+  return cols;
+};

@@ -8,7 +8,7 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, 
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { auth, db, provider } from './firebase';
-import { BLANK, groupName, groupOf, groupOrder, metaTags, placeT, renumber } from './order';
+import { BLANK, groupName, groupOf, groupOrder, metaTags, placeT, renumber, splitColumns } from './order';
 
 const plain = (e) => ({
   'permission-denied': 'You don’t have access to that list. Ask for a fresh invite link, or check that the Firestore rules are published.',
@@ -121,6 +121,15 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const pickHide = (v) => { setHide(v); remember('hide', v ? '1' : '0'); };
   const [mine, setMine] = useState(() => recall('mine', (v) => v === '1', '0') === '1');
   const pickMine = (v) => { setMine(v); remember('mine', v ? '1' : '0'); };
+  // How many columns actually fit: the chosen number is a maximum, narrower screens get fewer.
+  const [zonesEl, setZonesEl] = useState(null);
+  const [zonesW, setZonesW] = useState(() => Math.max(0, (typeof window === 'undefined' ? 1200 : window.innerWidth) - 360));
+  useEffect(() => {
+    if (!zonesEl || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(([e]) => setZonesW(e.contentRect.width));
+    ro.observe(zonesEl);
+    return () => ro.disconnect();
+  }, [zonesEl]);
   const [justPacked, setJustPacked] = useState(null);
   const [resetUndo, setResetUndo] = useState(null);
   const [splitUndo, setSplitUndo] = useState(null);
@@ -341,6 +350,7 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const names = (f) => [...new Set(items.map((i) => i[f]).filter(Boolean))];
   const ordered = [...groups.flatMap(inGroup), ...shown.filter((i) => i.pin)];
   const todo = ordered.filter((i) => !i.done);
+  const nCols = Math.max(1, Math.min(cols, Math.floor((zonesW + 40) / (256 + 40))));
 
   if (focus) return <Focus todo={todo} mem={mem} names={list.names} mode={mode} onDone={(i) => patch(i.id, { done: true })} exit={() => setFocus(false)} />;
 
@@ -497,19 +507,25 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
           <DragOverlay>{dragId ? <div className="ghost">{labelOf(dragId)}</div> : null}</DragOverlay>
         </DndContext>
       ) : (
-        <div className={`zones${cols > 1 ? ` multi c${cols}` : ''}`}>
-          <div className="cols">
-            {groups.map((g) => (
-              <section key={g}>
-                <h3>{g}</h3>
-                <ul>{inGroup(g).map(packRow)}</ul>
-              </section>
+        <div ref={setZonesEl} className={`zones${cols > 1 ? ' multi' : ''}`}>
+          <div className="cols" style={{ gridTemplateColumns: `repeat(${nCols}, minmax(0, 1fr))` }}>
+            {splitColumns(groups.map((g) => inGroup(g).length + 1.5), nCols).map((idxs, k) => (
+              <div className="col" key={k}>
+                {idxs.map((gi) => (
+                  <section key={groups[gi]}>
+                    <h3>{groups[gi]}</h3>
+                    <ul>{inGroup(groups[gi]).map(packRow)}</ul>
+                  </section>
+                ))}
+              </div>
             ))}
           </div>
           {shown.some((i) => i.pin) && (
             <section className="last">
               <h3>Last out the door</h3>
-              <ul>{shown.filter((i) => i.pin).map(packRow)}</ul>
+              <ul className="pinlist" style={{ gridTemplateColumns: `repeat(${nCols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${Math.ceil(shown.filter((i) => i.pin).length / nCols)}, auto)` }}>
+                {shown.filter((i) => i.pin).map(packRow)}
+              </ul>
             </section>
           )}
         </div>

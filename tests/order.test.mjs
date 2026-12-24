@@ -1,7 +1,7 @@
 // Run: node --test tests/order.test.mjs   (no dependencies)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOrder, groupName, placeT, renumber, groupOf, metaTags } from '../src/order.js';
+import { groupOrder, groupName, placeT, renumber, groupOf, metaTags, splitColumns } from '../src/order.js';
 
 const it = (id, zone, t, pin = false) => ({ id, zone, t, pin });
 
@@ -63,4 +63,26 @@ test('chips show the attribute you are not grouped by; blank values show nothing
   assert.deepEqual(metaTags({ zone: 'Bathroom', category: '' }, 'zone'), []);
   assert.deepEqual(metaTags({ zone: '' }, 'category'), []);
   assert.deepEqual(metaTags({ ...i, pin: true }, 'zone'), [['Location', 'Bathroom'], ['Category', 'Toiletries']]);
+});
+
+test('splitColumns keeps reading order, uses every group once, and balances the tallest column', () => {
+  const check = (heights, n) => {
+    const cols = splitColumns(heights, n);
+    assert.deepEqual(cols.flat(), heights.map((_, i) => i), 'every group appears once, in order');
+    return cols;
+  };
+  assert.deepEqual(check([3, 3, 3], 2), [[0, 1], [2]]);
+  assert.deepEqual(check([4, 2, 2], 1), [[0, 1, 2]]);
+  assert.deepEqual(check([10, 1, 1, 1], 2), [[0], [1, 2, 3]]);
+  assert.deepEqual(check([2, 2], 5), [[0], [1]]); // never more columns than groups
+  assert.deepEqual(check([5], 3), [[0]]);
+  assert.deepEqual(splitColumns([], 3), [[]]);
+  const hs = [7, 3, 4, 2, 8, 1, 5, 3, 3, 6];
+  const many = check(hs, 3);
+  const tallest = many.map((c) => c.reduce((a, i) => a + hs[i], 0)).reduce((a, b) => Math.max(a, b), 0);
+  // brute force every way to cut the list into 3 in-order runs; ours must match the best possible tallest column
+  let optimum = Infinity;
+  const sum = (a, b) => hs.slice(a, b).reduce((x, y) => x + y, 0);
+  for (let i = 1; i < hs.length - 1; i += 1) for (let j = i + 1; j < hs.length; j += 1) optimum = Math.min(optimum, Math.max(sum(0, i), sum(i, j), sum(j, hs.length)));
+  assert.equal(tallest, optimum);
 });
