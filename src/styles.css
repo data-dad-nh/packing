@@ -84,11 +84,12 @@ section h3{display:flex;align-items:center;justify-content:space-between}
 .zmove .icon:disabled{opacity:.25;cursor:default}
 .seg{display:flex;align-items:center;gap:.4rem;color:var(--muted)}
 .seg button{min-width:2.4rem;padding:.35rem .6rem;border-radius:8px}
-.zones.multi{column-width:16rem;column-gap:2.5rem}
-.zones.c2{column-count:2}
-.zones.c3{column-count:3}
-.zones.multi section{break-inside:avoid;margin:0;padding-bottom:1.75rem}
-.zones.multi section.last{column-span:all;margin-bottom:0}
+.zones.multi .cols{column-width:16rem;column-gap:2.5rem}
+.zones.c2 .cols{column-count:2}
+.zones.c3 .cols{column-count:3}
+.zones.multi section{margin:0;padding-bottom:1.75rem}
+.zones.multi .cols section{break-inside:avoid}
+.zones.multi section.last{padding-bottom:0}
 .zones.multi section.last ul{column-gap:2.5rem;column-width:16rem}
 .zones.c2 section.last ul{column-count:2}
 .zones.c3 section.last ul{column-count:3}

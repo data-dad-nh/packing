@@ -498,12 +498,14 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
         </DndContext>
       ) : (
         <div className={`zones${cols > 1 ? ` multi c${cols}` : ''}`}>
-          {groups.map((g) => (
-            <section key={g}>
-              <h3>{g}</h3>
-              <ul>{inGroup(g).map(packRow)}</ul>
-            </section>
-          ))}
+          <div className="cols">
+            {groups.map((g) => (
+              <section key={g}>
+                <h3>{g}</h3>
+                <ul>{inGroup(g).map(packRow)}</ul>
+              </section>
+            ))}
+          </div>
           {shown.some((i) => i.pin) && (
             <section className="last">
               <h3>Last out the door</h3>
