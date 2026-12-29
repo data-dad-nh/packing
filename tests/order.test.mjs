@@ -1,7 +1,7 @@
 // Run: node --test tests/order.test.mjs   (no dependencies)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOrder, groupName, placeT, renumber, groupOf, metaTags, splitColumns } from '../src/order.js';
+import { groupOrder, groupName, placeT, renumber, groupOf, metaTags, layoutColumns } from '../src/order.js';
 
 const it = (id, zone, t, pin = false) => ({ id, zone, t, pin });
 
@@ -65,24 +65,42 @@ test('chips show the attribute you are not grouped by; blank values show nothing
   assert.deepEqual(metaTags({ ...i, pin: true }, 'zone'), [['Location', 'Bathroom'], ['Category', 'Toiletries']]);
 });
 
-test('splitColumns keeps reading order, uses every group once, and balances the tallest column', () => {
-  const check = (heights, n) => {
-    const cols = splitColumns(heights, n);
-    assert.deepEqual(cols.flat(), heights.map((_, i) => i), 'every group appears once, in order');
-    return cols;
-  };
-  assert.deepEqual(check([3, 3, 3], 2), [[0, 1], [2]]);
-  assert.deepEqual(check([4, 2, 2], 1), [[0, 1, 2]]);
-  assert.deepEqual(check([10, 1, 1, 1], 2), [[0], [1, 2, 3]]);
-  assert.deepEqual(check([2, 2], 5), [[0], [1]]); // never more columns than groups
-  assert.deepEqual(check([5], 3), [[0]]);
-  assert.deepEqual(splitColumns([], 3), [[]]);
-  const hs = [7, 3, 4, 2, 8, 1, 5, 3, 3, 6];
-  const many = check(hs, 3);
-  const tallest = many.map((c) => c.reduce((a, i) => a + hs[i], 0)).reduce((a, b) => Math.max(a, b), 0);
-  // brute force every way to cut the list into 3 in-order runs; ours must match the best possible tallest column
-  let optimum = Infinity;
-  const sum = (a, b) => hs.slice(a, b).reduce((x, y) => x + y, 0);
-  for (let i = 1; i < hs.length - 1; i += 1) for (let j = i + 1; j < hs.length; j += 1) optimum = Math.min(optimum, Math.max(sum(0, i), sum(i, j), sum(j, hs.length)));
-  assert.equal(tallest, optimum);
+const flat = (cols) => cols.flatMap((col) => col.flatMap(({ g, from, to }) => Array.from({ length: to - from }, (_, k) => `${g}:${from + k}`)));
+const expectedItems = (sizes) => sizes.flatMap((c, g) => Array.from({ length: c }, (_, k) => `${g}:${k}`));
+
+test('layoutColumns keeps balanced lists whole', () => {
+  const cols = layoutColumns([3, 3, 3, 3], 2);
+  assert.deepEqual(cols, [[{ g: 0, from: 0, to: 3 }, { g: 1, from: 0, to: 3 }], [{ g: 2, from: 0, to: 3 }, { g: 3, from: 0, to: 3 }]]);
+  assert.deepEqual(layoutColumns([5, 4], 1), [[{ g: 0, from: 0, to: 5 }, { g: 1, from: 0, to: 4 }]]);
+  assert.deepEqual(layoutColumns([], 3), [[]]);
+});
+
+test('layoutColumns lets a group continue when whole groups leave a gap', () => {
+  const sizes = [5, 5, 4, 6, 3]; // like a real packing list: whole groups leave 13 rows against 18
+  const cols = layoutColumns(sizes, 2);
+  assert.deepEqual(flat(cols), expectedItems(sizes));
+  assert.ok(cols[1][0].from > 0, 'the second column starts with a continued group');
+  const h = (col) => col.reduce((a, { from, to }) => a + (to - from) + 1, 0);
+  assert.ok(Math.abs(h(cols[0]) - h(cols[1])) <= 2, `columns ${h(cols[0])} vs ${h(cols[1])} should be nearly level`);
+});
+
+test('layoutColumns: any layout keeps order, covers every item once, and never strands a lone item', () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return 1 + (seed % n); };
+  for (let trial = 0; trial < 300; trial += 1) {
+    const sizes = Array.from({ length: rnd(8) }, () => rnd(9));
+    const n = rnd(3);
+    const cols = layoutColumns(sizes, n);
+    assert.deepEqual(flat(cols), expectedItems(sizes), JSON.stringify({ sizes, n }));
+    assert.ok(cols.length <= n && cols.every((c) => c.length > 0), JSON.stringify({ sizes, n }));
+    cols.flat().forEach(({ g, from, to }) => { if (from > 0 || to < sizes[g]) assert.ok(to - from >= 2, `lone item in ${JSON.stringify({ sizes, n })}`); });
+  }
+});
+
+test('layoutColumns with splitting turned off always keeps groups whole', () => {
+  const sizes = [5, 5, 4, 6, 3]; // the shape that splits when allowed
+  const cols = layoutColumns(sizes, 2, false);
+  assert.deepEqual(flat(cols), expectedItems(sizes));
+  cols.flat().forEach(({ g, from, to }) => assert.ok(from === 0 && to === sizes[g], `group ${g} was split`));
+  assert.ok(layoutColumns(sizes, 2, true).flat().some(({ g, from, to }) => from > 0 || to < sizes[g]), 'sanity: it does split when allowed');
 });

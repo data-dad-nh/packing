@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   addDoc, arrayUnion, collection, deleteDoc, doc, getDoc, onSnapshot,
@@ -8,7 +8,7 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, 
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { auth, db, provider } from './firebase';
-import { BLANK, groupName, groupOf, groupOrder, metaTags, placeT, renumber, splitColumns } from './order';
+import { BLANK, groupName, groupOf, groupOrder, metaTags, placeT, renumber, layoutColumns } from './order';
 
 const plain = (e) => ({
   'permission-denied': 'You don’t have access to that list. Ask for a fresh invite link, or check that the Firestore rules are published.',
@@ -121,9 +121,13 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   const pickHide = (v) => { setHide(v); remember('hide', v ? '1' : '0'); };
   const [mine, setMine] = useState(() => recall('mine', (v) => v === '1', '0') === '1');
   const pickMine = (v) => { setMine(v); remember('mine', v ? '1' : '0'); };
+  const [split, setSplit] = useState(() => recall('split', (v) => v === '1', '0') === '1'); // off by default
+  const pickSplit = (v) => { setSplit(v); remember('split', v ? '1' : '0'); };
   // How many columns actually fit: the chosen number is a maximum, narrower screens get fewer.
   const [zonesEl, setZonesEl] = useState(null);
   const [zonesW, setZonesW] = useState(() => Math.max(0, (typeof window === 'undefined' ? 1200 : window.innerWidth) - 360));
+  // Picking more columns widens the page; measure right after that, before painting, so no in-between layout shows.
+  useLayoutEffect(() => { if (zonesEl) setZonesW(zonesEl.getBoundingClientRect().width); }, [zonesEl, cols]);
   useEffect(() => {
     if (!zonesEl || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(([e]) => setZonesW(e.contentRect.width));
@@ -413,6 +417,12 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
                   {!editing && (
                     <>
                       <Choice label="Columns" value={cols} onChange={pickCols} options={[[1, '1', '1 column'], [2, '2', '2 columns'], [3, '3', '3 columns']]} />
+                      {cols > 1 && (
+                        <button className="switch" role="switch" aria-checked={split} onClick={() => pickSplit(!split)}>
+                          <span className="track" aria-hidden="true"><span className="thumb" /></span>
+                          Split groups across columns
+                        </button>
+                      )}
                       <div className="switches">
                         <button className="switch" role="switch" aria-checked={mine} onClick={() => pickMine(!mine)}>
                           <span className="track" aria-hidden="true"><span className="thumb" /></span>
@@ -509,12 +519,12 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
       ) : (
         <div ref={setZonesEl} className={`zones${cols > 1 ? ' multi' : ''}`}>
           <div className="cols" style={{ gridTemplateColumns: `repeat(${nCols}, minmax(0, 1fr))` }}>
-            {splitColumns(groups.map((g) => inGroup(g).length + 1.5), nCols).map((idxs, k) => (
+            {layoutColumns(groups.map((g) => inGroup(g).length), nCols, split).map((col, k) => (
               <div className="col" key={k}>
-                {idxs.map((gi) => (
-                  <section key={groups[gi]}>
-                    <h3>{groups[gi]}</h3>
-                    <ul>{inGroup(groups[gi]).map(packRow)}</ul>
+                {col.map(({ g, from, to }) => (
+                  <section key={`${groups[g]}:${from}`}>
+                    <h3>{groups[g]}{from > 0 && <span className="cont">, continued</span>}</h3>
+                    <ul>{inGroup(groups[g]).slice(from, to).map(packRow)}</ul>
                   </section>
                 ))}
               </div>

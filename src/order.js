@@ -36,31 +36,54 @@ export const metaTags = (i, mode = 'zone') => {
   return mode === 'category' ? loc : cat;
 };
 
-// Split groups (given as heights, in reading order) into n columns, in order, minimising the tallest column.
-// Returns arrays of indices, e.g. [[0, 1], [2]]. Plain layout maths: no CSS multi-column (Safari renders it unreliably).
-export const splitColumns = (heights, n) => {
-  const g = heights.length;
-  n = Math.max(1, Math.min(n, g));
-  if (n === 1) return [heights.map((_, i) => i)];
-  const pre = [0];
-  heights.forEach((h) => pre.push(pre[pre.length - 1] + h));
-  const best = Array.from({ length: n + 1 }, () => Array(g + 1).fill(Infinity));
-  const cut = Array.from({ length: n + 1 }, () => Array(g + 1).fill(0));
-  best[0][0] = 0;
-  for (let k = 1; k <= n; k += 1) {
-    for (let j = k; j <= g; j += 1) {
-      for (let i = k - 1; i < j; i += 1) {
-        const v = Math.max(best[k - 1][i], pre[j] - pre[i]);
-        if (v <= best[k][j]) { best[k][j] = v; cut[k][j] = i; } // ties: fill earlier columns first
+export const HEAD = 1; // a group heading costs about one item row
+
+// Lay groups out in n columns, in reading order. Whole groups are preferred; when that leaves the columns
+// noticeably uneven (3+ rows), a group may continue into the next column (never leaving a lone item behind),
+// unless allowSplit is false.
+// `sizes` = items per group. Returns columns of slices: [{ g, from, to }], `to` exclusive.
+// Plain layout maths, no CSS multi-column (Safari renders that unreliably).
+export const layoutColumns = (sizes, n, allowSplit = true) => {
+  const T = sizes.reduce((a, b) => a + b, 0);
+  if (T === 0) return [[]];
+  const gOf = [];
+  const startOf = [];
+  sizes.forEach((c, g) => { startOf.push(gOf.length); for (let k = 0; k < c; k += 1) gOf.push(g); });
+  const height = (a, b) => (b - a) + HEAD * (gOf[b - 1] - gOf[a] + 1);
+  const plan = (cuts) => {
+    const m = cuts.length;
+    const k = Math.max(1, Math.min(n, m - 1));
+    const best = Array.from({ length: k + 1 }, () => Array(m).fill(Infinity));
+    const prev = Array.from({ length: k + 1 }, () => Array(m).fill(0));
+    best[0][0] = 0;
+    for (let c = 1; c <= k; c += 1) {
+      for (let j = c; j < m; j += 1) {
+        for (let i = c - 1; i < j; i += 1) {
+          const v = Math.max(best[c - 1][i], height(cuts[i], cuts[j]));
+          if (v <= best[c][j]) { best[c][j] = v; prev[c][j] = i; } // ties: fill earlier columns first
+        }
       }
     }
-  }
-  const cols = [];
-  let j = g;
-  for (let k = n; k >= 1; k -= 1) {
-    const i = cut[k][j];
-    cols.unshift(Array.from({ length: j - i }, (_, x) => i + x));
-    j = i;
-  }
-  return cols;
+    const used = [m - 1];
+    let j = m - 1;
+    for (let c = k; c >= 1; c -= 1) { j = prev[c][j]; used.unshift(j); }
+    return used.map((x) => cuts[x]);
+  };
+  const columns = (pos) => pos.slice(0, -1).map((a, s) => {
+    const b = pos[s + 1];
+    const col = [];
+    for (let g = gOf[a]; g <= gOf[b - 1]; g += 1) {
+      const from = Math.max(a, startOf[g]) - startOf[g];
+      const to = Math.min(b, startOf[g] + sizes[g]) - startOf[g];
+      if (to > from) col.push({ g, from, to });
+    }
+    return col;
+  });
+  const whole = [...new Set([...startOf, T])].sort((x, y) => x - y);
+  const wholePos = plan(whole);
+  const hs = wholePos.slice(0, -1).map((a, s) => height(a, wholePos[s + 1]));
+  if (!allowSplit || hs.length < 2 || Math.max(...hs) - Math.min(...hs) < 3) return columns(wholePos);
+  const inside = [];
+  sizes.forEach((c, g) => { if (c >= 4) for (let k = 2; k <= c - 2; k += 1) inside.push(startOf[g] + k); });
+  return columns(plan([...new Set([...whole, ...inside])].sort((x, y) => x - y)));
 };

@@ -136,3 +136,5 @@ li.editrow select{width:7.6rem;flex:none}
 .zones.multi section{margin:0;padding-bottom:1.75rem}
 .zones.multi section.last{margin-top:1.25rem;padding-bottom:0}
 .pinlist{display:grid;grid-auto-flow:column;column-gap:2.5rem}
+.cont{color:var(--muted);font-weight:400}
+.zones h3{justify-content:flex-start}
