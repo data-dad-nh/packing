@@ -87,3 +87,11 @@ export const layoutColumns = (sizes, n, allowSplit = true) => {
   sizes.forEach((c, g) => { if (c >= 4) for (let k = 2; k <= c - 2; k += 1) inside.push(startOf[g] + k); });
   return columns(plan([...new Set([...whole, ...inside])].sort((x, y) => x - y)));
 };
+
+// "Beach" -> "Beach (copy)" -> "Beach (copy 2)": never stacks "(copy) (copy)" or reuses a name you already have.
+export const copyName = (name, taken) => {
+  const base = name.replace(/ \(copy(?: \d+)?\)$/, '');
+  let next = `${base} (copy)`;
+  for (let n = 2; taken.includes(next); n += 1) next = `${base} (copy ${n})`;
+  return next;
+};

@@ -1,7 +1,7 @@
 // Run: node --test tests/order.test.mjs   (no dependencies)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupOrder, groupName, placeT, renumber, groupOf, metaTags, layoutColumns } from '../src/order.js';
+import { groupOrder, groupName, placeT, renumber, groupOf, metaTags, layoutColumns, copyName } from '../src/order.js';
 
 const it = (id, zone, t, pin = false) => ({ id, zone, t, pin });
 
@@ -103,4 +103,12 @@ test('layoutColumns with splitting turned off always keeps groups whole', () => 
   assert.deepEqual(flat(cols), expectedItems(sizes));
   cols.flat().forEach(({ g, from, to }) => assert.ok(from === 0 && to === sizes[g], `group ${g} was split`));
   assert.ok(layoutColumns(sizes, 2, true).flat().some(({ g, from, to }) => from > 0 || to < sizes[g]), 'sanity: it does split when allowed');
+});
+
+test('copyName never stacks "(copy)" and never reuses a name', () => {
+  assert.equal(copyName('Beach', []), 'Beach (copy)');
+  assert.equal(copyName('Beach', ['Beach (copy)']), 'Beach (copy 2)');
+  assert.equal(copyName('Beach (copy)', ['Beach (copy)']), 'Beach (copy 2)');
+  assert.equal(copyName('Beach (copy 2)', ['Beach (copy)', 'Beach (copy 2)']), 'Beach (copy 3)');
+  assert.equal(copyName('Trip (2027)', []), 'Trip (2027) (copy)');
 });

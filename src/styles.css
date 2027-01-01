@@ -138,3 +138,6 @@ li.editrow select{width:7.6rem;flex:none}
 .pinlist{display:grid;grid-auto-flow:column;column-gap:2.5rem}
 .cont{color:var(--muted);font-weight:400}
 .zones h3{justify-content:flex-start}
+.rename{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem}
+.rename input{flex:1 1 16rem;width:100%;min-width:0;padding:.1rem .6rem;font-family:var(--head);font-size:var(--t-2xl);font-weight:800}
+.rename .note{flex-basis:100%;margin:0;color:var(--muted)}

@@ -69,3 +69,10 @@ test('members can save the category order too', async () => {
   await assertSucceeds(updateDoc(doc(as('jay'), 'lists/L1'), { categories: ['Toiletries', 'Outerwear'] }));
   await assertFails(updateDoc(doc(as('stranger'), 'lists/L1'), { categories: ['x'] }));
 });
+
+test('a member can rename a list and start a shared duplicate; a stranger cannot rename it', async () => {
+  await assertSucceeds(updateDoc(doc(as('jay'), 'lists/L1'), { name: 'Renamed' }));
+  await assertFails(updateDoc(doc(as('stranger'), 'lists/L1'), { name: 'Hijacked' }));
+  await assertSucceeds(setDoc(doc(as('jay'), 'lists/L9'), { name: 'Trip (copy)', members: ['jay', 'jackie'], names: {} }));
+  await assertSucceeds(setDoc(doc(as('jay'), 'lists/L9/items/I1'), { text: 'Keys', done: false }));
+});

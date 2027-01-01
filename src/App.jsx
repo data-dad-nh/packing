@@ -8,7 +8,7 @@ import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, 
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { auth, db, provider } from './firebase';
-import { BLANK, groupName, groupOf, groupOrder, metaTags, placeT, renumber, layoutColumns } from './order';
+import { BLANK, groupName, groupOf, groupOrder, metaTags, placeT, renumber, layoutColumns, copyName } from './order';
 
 const plain = (e) => ({
   'permission-denied': 'You don’t have access to that list. Ask for a fresh invite link, or check that the Firestore rules are published.',
@@ -26,6 +26,7 @@ export default function App() {
   const [name, setName] = useState('');
   const [notice, setNotice] = useState('');
   const [freshId, setFreshId] = useState(null);
+  const [duplicate, setDuplicate] = useState(null); // { id, from } right after duplicating a list
 
   useEffect(() => onAuthStateChanged(auth, setUser), []);
 
@@ -91,20 +92,28 @@ export default function App() {
       <main>
         {notice && <p className="err" role="alert">{notice} <button className="quiet" onClick={() => setNotice('')}>Dismiss</button></p>}
         {current
-          ? <List key={current.id} list={current} user={user} onNotice={setNotice} onDeleted={() => setListId(null)} startEditing={freshId === current.id} />
+          ? <List key={current.id} list={current} user={user} onNotice={setNotice} onDeleted={() => setListId(null)} startEditing={freshId === current.id}
+              copyOf={duplicate?.id === current.id ? duplicate.from : null}
+              takenNames={lists.map((l) => l.name)}
+              onOpened={() => { setFreshId(null); setDuplicate(null); }}
+              onDuplicated={(id, from) => { setFreshId(id); setDuplicate({ id, from }); setListId(id); }} />
           : <p className="empty">{lists.length ? 'Pick a list on the left.' : 'Create your first list on the left, then send the invite link to your partner.'}</p>}
       </main>
     </div>
   );
 }
 
-function List({ list, user, onNotice, onDeleted, startEditing }) {
+function List({ list, user, onNotice, onDeleted, startEditing, copyOf, takenNames, onOpened, onDuplicated }) {
   const [items, setItems] = useState([]);
   const [text, setText] = useState('');
   const [zone, setZone] = useState('');
   const [category, setCategory] = useState('');
   const [focus, setFocus] = useState(false);
   const [editing, setEditing] = useState(!!startEditing);
+  const [madeFrom] = useState(copyOf);
+  const [renaming, setRenaming] = useState(!!copyOf); // a new duplicate opens with its name ready to change
+  const [newName, setNewName] = useState(list.name);
+  useEffect(() => { if (startEditing) onOpened(); }, []); // "just created" applies to this first opening only
   const [copied, setCopied] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -337,7 +346,34 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
     await navigator.clipboard.writeText(`${location.origin}${location.pathname}#join=${list.id}`);
     setCopied(true); setTimeout(() => setCopied(false), 2000);
   };
-  const stopEditing = () => { setEditing(false); setConfirming(false); };
+  const stopEditing = () => { setEditing(false); setConfirming(false); setRenaming(false); };
+  const startRename = () => { setNewName(list.name); setRenaming(true); };
+  const rename = (e) => {
+    e.preventDefault();
+    const name = newName.trim();
+    if (!name) return;
+    if (name !== list.name) updateDoc(listRef, { name }).catch((err) => onNotice(plain(err)));
+    setRenaming(false);
+  };
+  // Same people, items, groups and order; everything starts unchecked.
+  const duplicateList = () => {
+    const copy = doc(collection(db, 'lists'));
+    const saved = setDoc(copy, {
+      name: copyName(list.name, takenNames), members: list.members, names: list.names || {},
+      zones: list.zones || [], categories: list.categories || [], created: serverTimestamp(),
+    });
+    // Queue everything at once, so nothing is lost if you're offline or close the tab. Firestore sends writes
+    // in order, so the list exists before its items arrive (batches of 10, as in inBatches).
+    const writes = [saved];
+    for (let k = 0; k < items.length; k += 10) {
+      const b = writeBatch(db);
+      items.slice(k, k + 10).forEach(({ id, ...data }) => b.set(doc(db, 'lists', copy.id, 'items', id), { ...data, done: false }));
+      writes.push(b.commit());
+    }
+    // Open it once the server has the list; opening sooner, the rules could refuse to show its items.
+    saved.then(() => onDuplicated(copy.id, list.name), () => {});
+    Promise.all(writes).catch((e) => onNotice(plain(e)));
+  };
   // With packed items hidden, ticking one makes it vanish, so offer an Undo for a mis-tap.
   const toggleDone = (i) => {
     patch(i.id, { done: !i.done });
@@ -380,7 +416,14 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
   return (
     <>
       <header>
-        <h2>{list.name}</h2>
+        {editing && renaming ? (
+          <form className="rename" onSubmit={rename} onKeyDown={(e) => e.key === 'Escape' && setRenaming(false)}>
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} onFocus={(e) => e.target.select()} autoFocus autoComplete="off" aria-label="List name" />
+            <button disabled={!newName.trim()}>Rename</button>
+            <button type="button" className="quiet" onClick={() => setRenaming(false)}>Cancel</button>
+            {madeFrom && <p className="note">Duplicated from “{madeFrom}”, with everything unchecked.</p>}
+          </form>
+        ) : <h2>{list.name}</h2>}
         <p className="who">{mem.map((u, k) => <span key={u} className={`chip p${k}`}>{list.names?.[u] || 'Member'}</span>)}</p>
         <div className="bar" role="progressbar" aria-valuenow={done} aria-valuemax={visible.length}><i style={{ width: visible.length ? `${(done / visible.length) * 100}%` : 0 }} /></div>
         <p className="count">
@@ -402,6 +445,8 @@ function List({ list, user, onNotice, onDeleted, startEditing }) {
               <Menu label="List actions" size="small" icon={<Dots />}>
                 {(close) => (
                   <div className="menulist">
+                    <button onClick={() => { close(); startRename(); }}>Rename list</button>
+                    <button onClick={() => { close(); duplicateList(); }}>Duplicate list</button>
                     <button onClick={invite}>{copied ? 'Link copied' : 'Copy invite link'}</button>
                     <button onClick={() => { close(); resetRun(); }}>Uncheck everything</button>
                     <hr />
